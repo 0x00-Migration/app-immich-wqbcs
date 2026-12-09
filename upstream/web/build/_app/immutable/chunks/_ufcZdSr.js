@@ -1,0 +1,1 @@
+import{$t as e,St as t,mt as n,xt as r}from"./BzAlNfos.js";import{I as i}from"./qUftYXiM.js";function a(a,o){i(a,{class:`block text-center py-8`,color:`muted`,children:(i,a)=>{var s=t(),c=e(s);n(c,()=>o.children),r(i,s)},$$slots:{default:!0}})}export{a as t};

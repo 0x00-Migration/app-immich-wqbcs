@@ -1,0 +1,1 @@
+import{$t as e,St as t,mt as n,xt as r}from"./BzAlNfos.js";function i(i,a){var o=t(),s=e(o);n(s,()=>a.children),r(i,o)}export{i as t};

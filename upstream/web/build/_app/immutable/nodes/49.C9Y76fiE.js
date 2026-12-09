@@ -1,0 +1,1 @@
+import{n as e}from"../chunks/XKyaHtl9.js";import"../chunks/BzAlNfos.js";import"../chunks/5QvdwZUx.js";import{t}from"../chunks/BV5OVA-d.js";import{r as n}from"../chunks/DEHf2nXs.js";var r=e({load:()=>i}),i=(()=>t(307,n.systemSettings()));function a(e){}export{a as component,r as universal};

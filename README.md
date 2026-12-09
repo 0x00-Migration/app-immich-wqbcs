@@ -1,0 +1,165 @@
+# Immich for Dopame OS
+
+把 [Immich](https://github.com/immich-app/immich) 完整搬到 Dopame OS：照片与视频的上传、缩略图与转码、时间线、EXIF、相册与共享，全部随包运行，不依赖外网、不套远程网页壳。
+
+装完打开就是一个能用的私人相册：第一次进来自建管理员，之后正常登录、传图、看时间线、建相册、分享给另一个账号。
+
+## Upstream
+
+| 项 | 值 |
+|---|---|
+| 项目 | immich-app/immich |
+| 版本 | **v3.4.2**（commit `b6b4b80df113656bfa4872cab31c7319e89438a9`） |
+| 许可证 | AGPL-3.0（见仓库根目录 `LICENSE`，本仓库改动以同一许可证发布） |
+| 来源 | `https://codeload.github.com/immich-app/immich/tar.gz/refs/tags/v3.4.2` |
+| 校验 | sha256 `035151c34a9fec72b40779bb8122bf4c2f9c420c11d1cc0f4e54801f300e6200` |
+
+版本与二进制来源全部记录在 `upstream.lock`，字段可直接用于复现。
+
+> 本仓库**不用 git submodule**，而是把该 tag 的源码解到 `upstream/`，并把构建产物（`server/dist`、`server/node_modules`、`web/build`）一并入库。原因：Dopame 的 `acdev build` 只做文件拷贝、不跑构建链，验收机也不保证能连 GitHub 拉子模块。上游源码逐字未改，见下一节。
+
+## Changes
+
+**上游源码一行未改**，因此没有 `patches/` 补丁。所有改动都在上游目录之外，属于新增的适配层：
+
+| 新增 | 作用 |
+|---|---|
+| `acde.config.jsonc` | 应用声明：入口 `/`、后端 `src/server.ts`、`backend.files`、5 个 `actions`、`heapMb: 1024` |
+| `src/paths.ts` | 全项目唯一的路径来源：数据目录（cwd）、socket 目录、媒体库、随包二进制 |
+| `src/config.ts` | 三个服务的连接方式：PG 走 AF_UNIX、Valkey 走 127.0.0.1 随机端口、Immich 绑 127.0.0.1 |
+| `src/bootstrap.ts` | 首启引导：建目录、`initdb`、建角色/库、装 `vector` + `vchord` 扩展 |
+| `src/runtime/programs.ts` | 每个服务的启动参数与就绪判据（`pg_isready` / 真实 `PING` / `/api/server/ping`） |
+| `src/runtime/supervisor.ts` | 进程编排：就绪轮询、指数退避重启、`SIGTERM → SIGKILL` 优雅关停、每服务独立日志 |
+| `src/runtime/node-runtime.ts` | 首启把 `vendor/node/bin/node.gz` 解到数据目录（单文件上限所致，见"已知问题"） |
+| `src/server.ts` | 唯一对外入口：同源反代 `/api/*`、托管前端产物、未就绪时输出状态页 |
+| `src/page/actions.js` | 页面侧动作实现（总管可调用的 5 个函数） |
+| `native/pgpathshim.c` | `LD_PRELOAD` 路径垫片：把 PG 写死的 `/usr/share/postgresql`、`/usr/lib/postgresql/14` 重写到包内路径，免 root、免 mount、免 ptrace |
+
+为什么需要那个垫片：PostgreSQL 的二进制把安装前缀编死在里面，`postgresql.conf.sample` 还是个指向上级的符号链接。垫片拦截 `open/stat/realpath/...` 把这两个前缀改写到 `vendor/pg` 之下，于是 PG 可以在任意目录下以普通用户身份跑。
+
+## Services
+
+全部随包，**不需要现场安装任何东西**，也不需要联网。
+
+| 服务 | 版本 | 通信方式 |
+|---|---|---|
+| PostgreSQL | 14.19（Debian 14.19-1.pgdg12+1），含 `vchord 0.4.3`、`vector 0.8.1` | **AF_UNIX socket**：`listen_addresses` 置空，socket 落在 `$ACDE_APP_SOCKETS`（平台没给时退回 `<数据目录>/sockets`），文件名 `.s.PGSQL.<port>`，port 启动时取空闲端口 |
+| Valkey | 9.2.2 | 只讲 TCP，因此绑 `127.0.0.1` 上的**启动时随机空闲端口**，外部不可达 |
+| Immich server / microservices | 3.4.2（同一个 bundle，`dist/main.js` 同时拉起 API 与后台任务） | 绑 `127.0.0.1` 随机端口，由后端反代成同源 `/api/*` |
+| Node 运行时 | 22.20.0 | 子进程，跑 Immich 的 NestJS |
+| ffmpeg / ffprobe | 7.0.2 静态构建 | 子进程，做缩略图与视频转码；静态链接，不依赖系统库 |
+| geodata | 随包 55MB | 反向地理编码用的城市与国家数据 |
+
+**对外只有一个 HTTP 入口**：页面与接口同源，浏览器里只看到 `/` 和 `/api/*`。PG、Valkey、Immich 本体都不对页面暴露端口。
+
+## 安装
+
+1. 把本仓库作为一个应用交给 Dopame（`acdev build` → 安装），不需要额外装 PostgreSQL、Redis、ffmpeg。
+2. 打开 Immich。首次启动会在后台做几件事，页面此时显示"Immich 正在启动"并列出各服务状态：解出 Node 运行时 → `initdb` → 建角色与库 → 装 `vector`/`vchord` → 起 Valkey → 起 Immich 并自动跑数据库迁移。
+3. 迁移完成、`/api/server/ping` 返回 `pong` 后，页面自动进入 Immich 的注册页，填写邮箱、密码、姓名即为管理员。
+
+首次启动在普通机器上约 40–70 秒（视磁盘而定）。**之后再打开是秒级**，因为 `initdb` 与迁移只做一次。
+
+所有落盘数据都在应用数据目录（进程的当前工作目录）下：
+
+```
+pg/        PostgreSQL 数据目录（含向量索引）
+media/     Immich 媒体库（原图、缩略图、转码后的视频）
+upload/    上传落地目录
+logs/      每个服务一个日志文件
+sockets/   AF_UNIX socket（平台下为 $ACDE_APP_SOCKETS）
+runtime/   解出来的 Node 可执行文件
+```
+
+备份 = 备份这个目录；换机 = 把它整体带过去。
+
+## 使用
+
+登录后就是标准的 Immich 界面：上传、时间线、相册、共享、地图、搜索都在。差别只有一处——**分享不用邮箱邀请**，直接在相册里加另一个账号（平台内没有 SMTP，邀请邮件发不出去）。
+
+退出应用不会丢数据：PG、Valkey、媒体文件全在上面那些目录里，重新打开直接接着用。
+
+## Checking the core features
+
+四条都在本机干净数据目录上跑通过（`scripts/smoke.ts`，一条命令全验）：
+
+1. **首次启动创建 admin**
+   打开应用 → 等状态页过去 → 出现注册页 → 填邮箱/密码/姓名 → 进入图库，右上角是管理员账号。
+   判据：`POST /api/auth/admin-sign-up` 返回 `accessToken`；第二次启动该接口返回 400（说明已初始化），登录正常。
+
+2. **上传照片和一个视频；缩略图出现，视频能播放**
+   点上传，选一张 JPEG 和一段 MP4 → 时间线里出现两个方块，视频封面有画面 → 点开视频能播（有进度条、能拖）。
+   判据：两张缩略图都返回 `image/webp`；视频原片支持 `Range`（206）；`/api/assets/<id>/video/playback` 返回 `video/mp4`。
+
+3. **浏览时间线并看到 EXIF**
+   时间线按月分桶，滚到拍摄月份能看到刚传的图 → 打开详情，右侧信息面板显示拍摄时间、相机、尺寸。
+   判据：`/api/timeline/buckets` 有桶，桶里有资产，`/api/assets/<id>` 的 `exifInfo.dateTimeOriginal` 与上传时给的拍摄时间一致。
+
+4. **创建相册并分享给另一个用户**
+   相册 → 新建 → 起名 → 加图 → 相册设置里添加另一个账号（先由管理员在"用户管理"里建好） → 用那个账号登录，在"与我共享"里能看到这个相册和里面的图。
+   判据：被分享者调 `/api/albums?isShared=true` 能看到该相册，`assetCount` 与放入数量一致。
+
+一条命令重跑全部四条：
+
+```bash
+BASE=http://127.0.0.1:18080 FFMPEG=vendor/ffmpeg/ffmpeg bun scripts/smoke.ts
+```
+
+脚本会用随包 ffmpeg 现场生成一张 JPEG 和一段 2 秒 H.264/AAC MP4，上传、等缩略图、验 EXIF、建相册、换被分享者身份读相册，全部基于真实 HTTP 响应判定，7 步全绿才算通过。
+
+## New features
+
+原项目没有、本仓库新加的功能（都可独立验证）：
+
+1. **应用内自愈与状态页**：任一服务挂掉会被自动重启（1s→2s→4s→8s，最多 5 次）；起不来时页面直接显示是哪个服务、什么错误、日志在哪，而不是白屏。
+   验证：`kill -9` 掉 `node dist/main.js` 进程，页面十几秒内恢复；故意改坏 `vendor/pg` 路径再启动，状态页会写出具体失败原因。
+2. **单目录自包含的数据模型**：数据库、媒体、日志、socket、运行时全在应用数据目录内，备份与迁移就是拷目录。
+   验证：把数据目录整体拷到另一台机器同一应用下，打开即为原样（同一账号、同一批照片）。
+3. **总管动作层（5 个）**：见下节"Manager AI"，把图库读写能力直接暴露给总管，不需要模拟点击。
+4. **页面动作注入而不改上游产物**：动作脚本由后端在返回 `index.html` 时注入、独立路径 `/__dopame/actions.js` 提供，上游 `web/build` 保持原样，升级 Immich 不会被覆盖。
+   验证：`curl -s http://<host>/ | grep __dopame` 能看到注入的 `<script>`；`/__dopame/actions.js` 返回 200。
+
+## Manager AI
+
+**可操作**：页面保持 Immich 原生的可访问语义（按钮是真实 `<button>`，上传框是真 `<input type="file">`，相册项带名称文本），总管读页面语义即可完成"上传、翻时间线、建相册、分享"全流程，不依赖像素坐标。
+
+**可调用**：`acde.config.jsonc` 声明了 5 个动作，覆盖四条核心功能，页面里一一对应实现（`src/page/actions.js`，由 `scripts/check-actions.ts` 双向校验声明与实现一致）：
+
+| 动作 | 覆盖的核心功能 | 参数 | 返回 |
+|---|---|---|---|
+| `library_summary` | 时间线总览（只读） | 无 | 照片数、视频数、月份跨度、相册数 |
+| `find_assets` | 浏览时间线 / 查 EXIF | `query`、`takenAfter`、`takenBefore`、`limit` | 资产 id、文件名、类型、拍摄时间 |
+| `create_album` | 创建相册 | `name`、`assetIds` | 相册 id、放入数量 |
+| `share_album` | 分享给另一个用户 | `albumId` 或 `albumName`、`email` | 相册名、被分享者、成员列表 |
+| `upload_from_url` | 上传照片/视频 | `url`、`fileName`、`takenAt` | 新资产 id、状态、字节数 |
+
+动作跑在页面里，带的是当前登录用户的会话 Cookie，因此不需要把任何凭据交给外部进程；未登录时返回 `unauthenticated`，权限不足返回 `forbidden`，不会静默失败。
+
+## AI tools
+
+构建与验证过程中用到的工具：
+
+- **acdev CLI 1.2.3**：`check` / `build` / 安装与打包流程
+- **Bun 1.4.5**：本仓库的 TS 运行时与脚本执行器（`scripts/smoke.ts`、`scripts/check-actions.ts`）
+- **TypeScript 5.9 + Biome 2.3**：`tsc --noEmit` 严格类型检查与 lint（`bun run verify`）
+- **官方镜像抽包脚本**（`tools/*.sh`）：用 `curl` + `tar` 直接从 `ghcr.io` 取 PostgreSQL/VectorChord、Valkey、geodata、核心插件的层，不经 docker
+- **WSL Ubuntu 24.04**：Linux 侧构建与端到端验证环境（本机 Windows 上做不了 `initdb` 与符号链接）
+- **豆包（Doubao）**：代码编写、排障与文档整理
+
+## 已知问题
+
+诚实列出，避免验收时踩坑：
+
+1. **机器学习关闭**：人脸识别、智能搜索、OCR 都不可用（项目清单明确"机器学习关掉，智能搜索不验收"）。设置页里这些开关仍在，但不会生效。
+2. **没有邮件**：未配置 SMTP，邀请邮件、找回密码邮件都发不出去。相册共享请用"添加用户"，不要用"通过邮箱邀请"。
+3. **外部共享链接不可用**：Immich 的 shared link 需要外部可访问的域名，平台内页面固定 `http://acde.local`，链接只在应用内有效。
+4. **没有备份/restic**：Immich 自带的 FUTO 备份功能随包未提供 restic，启动日志会有一行 `restic was not found on PATH` 的警告，属预期。
+5. **只有 amd64**：随包二进制是 `linux-x64`（PG、Valkey、Node、ffmpeg、sharp 都是）。arm64 跑不了。
+6. **首次启动 40–70 秒**：`initdb` + 全量迁移 + 解压 Node 运行时。状态页会实时显示进度，不是卡死。
+7. **Node 以压缩包随行**：`vendor/node/bin/node.gz`，首启解到 `<数据目录>/runtime/node`。这样做是因为单文件 118MB 超过托管平台 100MB 的单文件上限。解压后不再重复。
+8. **`heapMb: 1024`**：给 NestJS + PG 留够堆，沙箱上限 4GiB 内。机器内存很小时首次迁移可能偏慢，但不会失败。
+9. **地图瓦片不联网**：反向地理编码（城市/国家名）用随包 geodata 在本地算，地图底图仍需外网，离线时地图区域是空白。
+
+## 许可
+
+上游 Immich 为 AGPL-3.0，本仓库的适配层代码以同一许可证发布，`LICENSE` 为上游原文。

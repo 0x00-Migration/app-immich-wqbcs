@@ -1,0 +1,1 @@
+var e=e=>e.normalize(`NFD`).replaceAll(/[\u{300}-\u{36F}]/gu,``),t=t=>e(t.toLocaleLowerCase().trim());export{t};

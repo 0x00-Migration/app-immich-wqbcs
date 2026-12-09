@@ -1,0 +1,1 @@
+import{$t as e,St as t,mt as n,xt as r}from"./BzAlNfos.js";import{O as i}from"./qUftYXiM.js";import{L as a}from"./jzAGjPCB.js";import{t as o}from"./CUh903x7.js";function s(s,c){o(s,{get client(){return a},children:(a,o)=>{i(a,{children:(i,a)=>{var o=t(),s=e(o);n(s,()=>c.children),r(i,o)},$$slots:{default:!0}})},$$slots:{default:!0}})}export{s as t};

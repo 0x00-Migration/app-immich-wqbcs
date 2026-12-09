@@ -1,0 +1,1 @@
+import{n as e}from"../chunks/XKyaHtl9.js";import{t}from"../chunks/BV5OVA-d.js";import{r as n}from"../chunks/DEHf2nXs.js";var r=e({load:()=>i}),i=(({params:e})=>t(307,n.viewAsset({id:e.photoId})));export{r as universal};

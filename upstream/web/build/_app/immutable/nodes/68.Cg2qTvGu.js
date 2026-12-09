@@ -1,0 +1,1 @@
+import{n as e}from"../chunks/XKyaHtl9.js";import"../chunks/BzAlNfos.js";import{cl as t}from"../chunks/qUftYXiM.js";import"../chunks/5QvdwZUx.js";import{t as n}from"../chunks/DzxfyEsK.js";var r=e({load:()=>i}),i=(async({url:e})=>(await n(e,{admin:!0}),{meta:{title:(await t())(`admin.user_details`)}}));function a(e){}export{a as component,r as universal};

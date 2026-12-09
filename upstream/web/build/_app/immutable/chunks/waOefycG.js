@@ -1,0 +1,1 @@
+import{a as e,i as t,vn as n,yn as r}from"./BzAlNfos.js";import{Wc as i}from"./qUftYXiM.js";import{a}from"./Dh2GByzj.js";var o=new Set([`$$slots`,`$$events`,`$$legacy`]);function s(s,c){r(c,!0);let l=t(c,o);a(s,e({get for(){return i.Modal},get as(){return i.ModalHeader}},()=>l)),n()}export{s as t};

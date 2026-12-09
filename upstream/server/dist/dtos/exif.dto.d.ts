@@ -1,0 +1,55 @@
+import z from 'zod';
+import { Exif } from "../database.js";
+import type { MaybeDehydrated } from "../types.js";
+export declare const ExifResponseSchema: z.ZodObject<{
+    make: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    model: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    exifImageWidth: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodInt>>>;
+    exifImageHeight: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodInt>>>;
+    fileSizeInByte: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodInt>>>;
+    orientation: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    dateTimeOriginal: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    modifyDate: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    timeZone: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    lensModel: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    fNumber: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodNumber>>>;
+    focalLength: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodNumber>>>;
+    iso: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodInt>>>;
+    exposureTime: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    latitude: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodNumber>>>;
+    longitude: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodNumber>>>;
+    city: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    state: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    country: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    description: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    projectionType: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    rating: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodInt>>>;
+}, z.z.core.$strip>;
+declare const ExifResponseDto_base: import("nestjs-zod").ZodDto<z.ZodObject<{
+    make: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    model: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    exifImageWidth: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodInt>>>;
+    exifImageHeight: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodInt>>>;
+    fileSizeInByte: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodInt>>>;
+    orientation: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    dateTimeOriginal: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    modifyDate: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    timeZone: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    lensModel: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    fNumber: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodNumber>>>;
+    focalLength: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodNumber>>>;
+    iso: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodInt>>>;
+    exposureTime: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    latitude: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodNumber>>>;
+    longitude: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodNumber>>>;
+    city: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    state: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    country: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    description: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    projectionType: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
+    rating: z.ZodDefault<z.ZodOptional<z.ZodNullable<z.ZodInt>>>;
+}, z.z.core.$strip>, false>;
+declare class ExifResponseDto extends ExifResponseDto_base {
+}
+export declare function mapExif(entity: MaybeDehydrated<Exif>): ExifResponseDto;
+export {};

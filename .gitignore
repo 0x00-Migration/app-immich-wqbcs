@@ -1,2 +1,27 @@
-node_modules/
+# 依赖与构建中间产物
+/node_modules/
 .acde/
+
+# 本地缓存与下载中间产物（可按 tools/ 下脚本复现，不入库）
+.cache/
+vendor/.layers/
+vendor/.layers-valkey/
+vendor/pgsql-root/
+
+# 上游源码：按 upstream.lock 的 sha256 校验后拉取，不入库
+# 只提交运行期需要的构建产物（dist / node_modules / web build），见 acde.config.jsonc 的 backend.files
+upstream/*/
+!upstream/server/
+!upstream/web/
+upstream/server/*
+!upstream/server/dist/
+!upstream/server/node_modules/
+!upstream/server/package.json
+
+# 运行期数据与日志绝不入库
+data/
+*.log
+
+# 编辑器
+.vscode/
+.idea/

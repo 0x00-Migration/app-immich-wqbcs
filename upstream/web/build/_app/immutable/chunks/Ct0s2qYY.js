@@ -1,0 +1,1 @@
+import{bt as e}from"./BjVPD1PZ.js";import{D as t,cl as n,fl as r,l as i}from"./qUftYXiM.js";var a=async a=>{let o=await n();try{return await e({jobCreateDto:a}),r.emit(`JobCreate`,{dto:a}),t.primary(o(`admin.job_created`)),!0}catch(e){i(e,o(`errors.unable_to_submit_job`))}};export{a as t};

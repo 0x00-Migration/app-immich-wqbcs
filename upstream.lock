@@ -1,0 +1,22 @@
+# 上游锁定：Immich 版本与来源，供 tools/fetch-upstream.ps1 复现
+project = immich-app/immich
+tag = v3.4.2
+commit = b6b4b80df113656bfa4872cab31c7319e89438a9
+license = AGPL-3.0
+tarball = https://codeload.github.com/immich-app/immich/tar.gz/refs/tags/v3.4.2
+sha256 = 035151c34a9fec72b40779bb8122bf4c2f9c420c11d1cc0f4e54801f300e6200
+
+# 随包二进制（全部取自官方镜像，保证与上游测试过的组合一致）
+postgres_image = ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0
+postgres_image_digest = sha256:b1d33572a9a0634aa6d344077467ad32847812a37fa3859f702952cba22a2f55
+valkey_image = docker.io/valkey/valkey:9
+valkey_image_digest = sha256:818fea220fdbaccee35349beeaa36d8def5b6183a43cac431c34b9386e14caeb
+node_runtime = node-v22.20.0-linux-x64
+node_runtime_note = 官方发行版 tar.xz 里的 bin/node，随包时 gzip 压缩为 vendor/node/bin/node.gz
+ffmpeg = ffmpeg-7.0.2-amd64-static（johnvansickle 静态构建，含 ffprobe）
+
+# 实测版本
+postgres_version = PostgreSQL 14.19 (Debian 14.19-1.pgdg12+1)
+extensions = vector 0.8.1 / vchord 0.4.3
+valkey_version = Valkey 9.2.2
+immich_version = 3.4.2

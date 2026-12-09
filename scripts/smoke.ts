@@ -1,0 +1,280 @@
+/**
+ * 集成冒烟：一条命令验完迁移清单里的 4 条核心功能。
+ *
+ * 用法：BASE=http://127.0.0.1:2283 FFMPEG=/path/to/ffmpeg bun scripts/smoke.ts
+ *
+ * 判据全部基于真实 HTTP 响应：不看数据库内部状态，不 mock。
+ * 素材现场用随包 ffmpeg 生成，等于顺带验证了视频链路真的能跑。
+ */
+const BASE = (process.env.BASE ?? 'http://127.0.0.1:18080').replace(/\/$/, '');
+const ADMIN = { email: 'admin@immich.local', password: 'immich-admin-2026', name: 'Admin' };
+const FRIEND = { email: 'friend@immich.local', password: 'immich-friend-2026', name: 'Friend' };
+const TAKEN = '2024-06-01T10:20:30.000Z';
+
+interface State {
+  adminToken: string;
+  friendToken: string;
+  friendId: string;
+  photoId: string;
+  videoId: string;
+}
+const state: Partial<State> = {};
+
+const results: { name: string; ok: boolean; detail: string }[] = [];
+
+function assert(cond: unknown, message: string): asserts cond {
+  if (!cond) throw new Error(message);
+}
+
+async function call(path: string, init: RequestInit = {}, token?: string): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (token) headers.set('authorization', `Bearer ${token}`);
+  return fetch(`${BASE}${path}`, { ...init, headers });
+}
+
+async function callJson<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
+  const res = await call(path, init, token);
+  const text = await res.text();
+  if (!res.ok) throw new Error(`${init.method ?? 'GET'} ${path} → ${res.status} ${text.slice(0, 300)}`);
+  return (text ? JSON.parse(text) : null) as T;
+}
+
+const postJson = (path: string, body: unknown): RequestInit => ({
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+/** 现场生成一张 JPEG 和一段 2 秒 H.264/AAC MP4 */
+async function makeMedia(): Promise<{ jpg: string; mp4: string }> {
+  const { mkdirSync, existsSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const dir = process.env.MEDIA_DIR ?? '/tmp/immich-smoke';
+  mkdirSync(dir, { recursive: true });
+  const jpg = join(dir, 'smoke-photo.jpg');
+  const mp4 = join(dir, 'smoke-video.mp4');
+  const ffmpeg = process.env.FFMPEG ?? 'ffmpeg';
+  const gen = async (args: string[]): Promise<void> => {
+    const proc = Bun.spawn([ffmpeg, '-y', '-hide_banner', '-loglevel', 'error', ...args]);
+    assert((await proc.exited) === 0, `ffmpeg 生成素材失败：${args.join(' ')}`);
+  };
+  if (!existsSync(jpg)) await gen(['-f', 'lavfi', '-i', 'color=c=0x3366cc:s=640x480', '-frames:v', '1', '-q:v', '3', jpg]);
+  if (!existsSync(mp4)) {
+    await gen([
+      '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=15:duration=2',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', mp4,
+    ]);
+  }
+  assert(existsSync(jpg) && existsSync(mp4), '素材未生成');
+  return { jpg, mp4 };
+}
+
+async function uploadOne(token: string, file: string, mime: string): Promise<string> {
+  const form = new FormData();
+  form.append('assetData', new Blob([await Bun.file(file).arrayBuffer()], { type: mime }), file.split('/').pop() ?? 'file');
+  form.append('fileCreatedAt', TAKEN);
+  form.append('fileModifiedAt', TAKEN);
+  form.append('filename', file.split('/').pop() ?? 'file');
+  const res = await call('/api/assets', { method: 'POST', body: form }, token);
+  const text = await res.text();
+  assert(res.ok, `上传失败 ${res.status} ${text.slice(0, 300)}`);
+  const body = JSON.parse(text) as { id?: string; status?: string };
+  assert(body.id, `上传未返回资产 id：${text.slice(0, 200)}`);
+  return body.id;
+}
+
+const steps: { name: string; run: () => Promise<string> }[] = [
+  {
+    name: '0 服务存活',
+    run: async () => {
+      const res = await call('/api/server/ping');
+      const body = (await res.json()) as { res?: string };
+      assert(res.ok && body.res === 'pong', `ping 异常：${res.status}`);
+      const version = await callJson<{ major: number; minor: number; patch: number }>('/api/server/version');
+      return `pong，v${version.major}.${version.minor}.${version.patch}`;
+    },
+  },
+  {
+    name: '1 首启建 admin（已存在则登录）',
+    run: async () => {
+      const res = await call('/api/auth/admin-sign-up', postJson('', ADMIN));
+      if (res.ok) {
+        const body = (await res.json()) as { accessToken: string; name: string };
+        state.adminToken = body.accessToken;
+        return `首次启动即建成管理员 ${body.name}`;
+      }
+      assert(res.status === 400, `注册接口异常：${res.status}`);
+      const login = await callJson<{ accessToken: string; userId: string }>('/api/auth/login', postJson('', {
+        email: ADMIN.email,
+        password: ADMIN.password,
+      }));
+      state.adminToken = login.accessToken;
+      return '已初始化，管理员登录成功';
+    },
+  },
+  {
+    name: '2 第二个用户可创建并登录',
+    run: async () => {
+      const list = await callJson<Array<{ id: string; email: string }>>('/api/admin/users', {}, state.adminToken);
+      let userId = list.find((u) => u.email === FRIEND.email)?.id;
+      if (!userId) {
+        const created = await callJson<{ id: string }>(
+          '/api/admin/users',
+          postJson('', { ...FRIEND, quotaSizeInBytes: null }),
+          state.adminToken,
+        );
+        userId = created.id;
+      }
+      const login = await callJson<{ accessToken: string }>('/api/auth/login', postJson('', {
+        email: FRIEND.email,
+        password: FRIEND.password,
+      }));
+      assert(login.accessToken, '第二用户登录失败');
+      state.friendId = userId;
+      state.friendToken = login.accessToken;
+      return `用户 ${FRIEND.email}`;
+    },
+  },
+  {
+    name: '3 上传照片与视频',
+    run: async () => {
+      const { jpg, mp4 } = await makeMedia();
+      const token = state.adminToken as string;
+      state.photoId = await uploadOne(token, jpg, 'image/jpeg');
+      state.videoId = await uploadOne(token, mp4, 'video/mp4');
+      return `照片 ${state.photoId.slice(0, 8)} / 视频 ${state.videoId.slice(0, 8)}`;
+    },
+  },
+  {
+    name: '4 缩略图出现，视频能播',
+    run: async () => {
+      const token = state.adminToken as string;
+      const notes: string[] = [];
+      for (const [label, id] of [
+        ['照片', state.photoId as string],
+        ['视频', state.videoId as string],
+      ] as const) {
+        let type = '';
+        for (let i = 0; i < 40 && !type; i++) {
+          const res = await call(`/api/assets/${id}/thumbnail?size=thumbnail`, {}, token);
+          const ct = res.headers.get('content-type') ?? '';
+          if (res.ok && ct.startsWith('image/')) type = ct;
+          else await Bun.sleep(1000);
+        }
+        assert(type, `${label}缩略图取不到`);
+        notes.push(`${label}缩略图 ${type.split(';')[0]}`);
+      }
+      const videoId = state.videoId as string;
+      const range = await call(`/api/assets/${videoId}/original`, { headers: { range: 'bytes=0-1023' } }, token);
+      assert(range.ok || range.status === 206, `视频原片 Range 请求失败 ${range.status}`);
+      const play = await call(`/api/assets/${videoId}/video/playback`, {}, token);
+      const playType = play.headers.get('content-type') ?? '';
+      assert(play.ok && playType.startsWith('video/'), `视频播放流不可用 ${play.status} ${playType}`);
+      notes.push(`Range ${range.status}，播放流 ${playType.split(';')[0]}`);
+      return notes.join('；');
+    },
+  },
+  {
+    name: '5 时间线可见、EXIF 可读',
+    run: async () => {
+      const token = state.adminToken as string;
+      const photoId = state.photoId as string;
+      // 处理是异步的：给时间线索引最多 60 秒
+      let found: { bucket: string; items: number } | null = null;
+      for (let attempt = 0; attempt < 60 && !found; attempt++) {
+        const buckets = await callJson<Array<{ timeBucket: string; count: number }>>(
+          '/api/timeline/buckets?size=MONTH',
+          {},
+          token,
+        );
+        for (const bucket of buckets) {
+          const page = await callJson<{ id?: string[] } | Array<{ id: string }>>(
+            `/api/timeline/bucket?size=MONTH&timeBucket=${encodeURIComponent(bucket.timeBucket)}`,
+            {},
+            token,
+          );
+          const ids = Array.isArray(page) ? page.map((item) => item.id) : (page.id ?? []);
+          if (ids.includes(photoId)) {
+            found = { bucket: bucket.timeBucket, items: ids.length };
+            break;
+          }
+        }
+        if (!found) await Bun.sleep(1000);
+      }
+      assert(found, '时间线里始终看不到刚上传的照片');
+      const photo = await callJson<{ exifInfo?: { dateTimeOriginal?: string } }>(
+        `/api/assets/${photoId}`,
+        {},
+        token,
+      );
+      const taken = photo.exifInfo?.dateTimeOriginal;
+      assert(taken?.startsWith('2024-06-01'), `EXIF 拍摄时间缺失或不对：${String(taken)}`);
+      return `${found.bucket} 这一桶 ${found.items} 项，EXIF ${taken}`;
+    },
+  },
+  {
+    name: '6 建相册并分享给另一个用户',
+    run: async () => {
+      const token = state.adminToken as string;
+      const album = await callJson<{ id: string; albumName: string }>(
+        '/api/albums',
+        postJson('', { albumName: `Dopame 冒烟 ${new Date().toISOString().slice(0, 16)}` }),
+        token,
+      );
+      assert(album.id, '相册未创建');
+      await callJson(
+        `/api/albums/${album.id}/assets`,
+        {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ ids: [state.photoId, state.videoId] }),
+        },
+        token,
+      );
+      await callJson(
+        `/api/albums/${album.id}/users`,
+        {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ albumUsers: [{ userId: state.friendId }] }),
+        },
+        token,
+      );
+      // 换成被分享者的身份去读，这是"分享生效"的硬证据
+      const sharedAlbums = await callJson<Array<{ id: string; albumName?: string; assetCount?: number; assets?: unknown[] }>>(
+        '/api/albums?isShared=true',
+        {},
+        state.friendToken,
+      );
+      const seen = sharedAlbums.find((item) => item.id === album.id);
+      assert(seen, '被分享者的相册列表里没有这个相册');
+      const count = seen.assetCount ?? seen.assets?.length ?? 0;
+      assert(count === 2, `被分享者看到的资产数不对：${count}`);
+      return `${album.albumName} 已共享，被分享者可见 ${count} 项`;
+    },
+  },
+];
+
+let failed = 0;
+for (const step of steps) {
+  const started = Date.now();
+  try {
+    const detail = await step.run();
+    const cost = Date.now() - started;
+    results.push({ name: step.name, ok: true, detail });
+    console.log(`✓ ${step.name} — ${detail}（${cost}ms）`);
+  } catch (err) {
+    failed += 1;
+    const detail = err instanceof Error ? err.message : String(err);
+    results.push({ name: step.name, ok: false, detail });
+    console.log(`✗ ${step.name} — ${detail}`);
+  }
+}
+
+const passed = results.filter((r) => r.ok).length;
+console.log(`\n${passed}/${results.length} 通过`);
+if (failed > 0) {
+  console.log(JSON.stringify(results.filter((r) => !r.ok), null, 2));
+  process.exit(1);
+}

@@ -1,0 +1,128 @@
+import * as openapi from "@nestjs/swagger";
+import { createZodDto } from 'nestjs-zod';
+import z from 'zod';
+export var AssetEditAction;
+(function (AssetEditAction) {
+    AssetEditAction["Crop"] = "crop";
+    AssetEditAction["Rotate"] = "rotate";
+    AssetEditAction["Mirror"] = "mirror";
+})(AssetEditAction || (AssetEditAction = {}));
+export const AssetEditActionSchema = z
+    .enum(AssetEditAction)
+    .describe('Type of edit action to perform')
+    .meta({ id: 'AssetEditAction' });
+export var MirrorAxis;
+(function (MirrorAxis) {
+    MirrorAxis["Horizontal"] = "horizontal";
+    MirrorAxis["Vertical"] = "vertical";
+})(MirrorAxis || (MirrorAxis = {}));
+const MirrorAxisSchema = z.enum(['horizontal', 'vertical']).describe('Axis to mirror along').meta({ id: 'MirrorAxis' });
+const CropParametersSchema = z
+    .object({
+    x: z.int().min(0).describe('Top-Left X coordinate of crop'),
+    y: z.int().min(0).describe('Top-Left Y coordinate of crop'),
+    width: z.int().min(1).describe('Width of the crop'),
+    height: z.int().min(1).describe('Height of the crop'),
+})
+    .meta({ id: 'CropParameters' });
+const RotateParametersSchema = z
+    .object({
+    angle: z
+        .int()
+        .min(0)
+        .max(270)
+        .refine((v) => [0, 90, 180, 270].includes(v), {
+        error: 'Angle must be one of the following values: 0, 90, 180, 270',
+    })
+        .describe('Rotation angle in degrees'),
+})
+    .meta({ id: 'RotateParameters' });
+const MirrorParametersSchema = z
+    .object({
+    axis: MirrorAxisSchema,
+})
+    .meta({ id: 'MirrorParameters' });
+const __AssetEditActionItemSchema = z.discriminatedUnion('action', [
+    z.object({ action: AssetEditActionSchema.extract(['Crop']), parameters: CropParametersSchema }),
+    z.object({ action: AssetEditActionSchema.extract(['Rotate']), parameters: RotateParametersSchema }),
+    z.object({ action: AssetEditActionSchema.extract(['Mirror']), parameters: MirrorParametersSchema }),
+]);
+const AssetEditParametersSchema = z
+    .union([CropParametersSchema, RotateParametersSchema, MirrorParametersSchema], {
+    error: getExpectedKeysByActionMessage,
+})
+    .describe('List of edit actions to apply (crop, rotate, or mirror)');
+const actionParameterMap = {
+    [AssetEditAction.Crop]: CropParametersSchema,
+    [AssetEditAction.Rotate]: RotateParametersSchema,
+    [AssetEditAction.Mirror]: MirrorParametersSchema,
+};
+function getExpectedKeysByActionMessage() {
+    const expectedByAction = Object.entries(actionParameterMap)
+        .map(([action, schema]) => `${action}: [${Object.keys(schema.shape).join(', ')}]`)
+        .join('; ');
+    return `Invalid parameters for action, expected keys by action: ${expectedByAction}`;
+}
+function isParametersValidForAction(edit) {
+    return actionParameterMap[edit.action].safeParse(edit.parameters).success;
+}
+const AssetEditActionItemSchema = z
+    .object({
+    action: AssetEditActionSchema,
+    parameters: AssetEditParametersSchema,
+})
+    .superRefine((edit, ctx) => {
+    if (!isParametersValidForAction(edit)) {
+        ctx.addIssue({
+            code: 'custom',
+            path: ['parameters'],
+            message: `Invalid parameters for action '${edit.action}', expecting keys: ${Object.keys(actionParameterMap[edit.action].shape).join(', ')}`,
+        });
+    }
+})
+    .meta({ id: 'AssetEditActionItemDto' });
+function uniqueEditActions(edits) {
+    const keys = new Set();
+    for (const edit of edits) {
+        const key = edit.action === 'mirror' ? `mirror-${JSON.stringify(edit.parameters)}` : edit.action;
+        if (keys.has(key)) {
+            return false;
+        }
+        keys.add(key);
+    }
+    return true;
+}
+const AssetEditsCreateSchema = z
+    .object({
+    edits: z
+        .array(AssetEditActionItemSchema)
+        .min(1)
+        .describe('List of edit actions to apply (crop, rotate, or mirror)')
+        .refine(uniqueEditActions, { error: 'Duplicate edit actions are not allowed' }),
+})
+    .meta({ id: 'AssetEditsCreateDto' });
+const AssetEditActionItemResponseSchema = AssetEditActionItemSchema.extend({
+    id: z.uuidv4().describe('Asset edit ID'),
+}).meta({ id: 'AssetEditActionItemResponseDto' });
+const AssetEditsResponseSchema = z
+    .object({
+    assetId: z.uuidv4().describe('Asset ID these edits belong to'),
+    edits: z.array(AssetEditActionItemResponseSchema).describe('List of edit actions applied to the asset'),
+})
+    .meta({ id: 'AssetEditsResponseDto' });
+export class AssetEditActionItemResponseDto extends createZodDto(AssetEditActionItemResponseSchema) {
+    static _OPENAPI_METADATA_FACTORY() {
+        return {};
+    }
+}
+export class AssetEditsCreateDto extends createZodDto(AssetEditsCreateSchema) {
+    static _OPENAPI_METADATA_FACTORY() {
+        return {};
+    }
+}
+export class AssetEditsResponseDto extends createZodDto(AssetEditsResponseSchema) {
+    static _OPENAPI_METADATA_FACTORY() {
+        return {};
+    }
+}
+//# sourceMappingURL=editing.dto.js.map

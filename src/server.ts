@@ -1,0 +1,169 @@
+/**
+ * 后端入口：编排随包服务，把页面统一反代到同源的 /api，并托管前端构建产物。
+ *
+ * 平台约束：后端只对外暴露一个 HTTP 入口，页面用同源 fetch('/api/...')；
+ * 内部服务一律走 AF_UNIX socket 或 127.0.0.1 上的随机端口。
+ */
+import { join } from 'node:path';
+import { bootstrap, ensureDatabase } from './bootstrap.ts';
+import { cacheConfig, databaseConfig, immichConfig } from './config.ts';
+import { paths } from './paths.ts';
+import { ensureNodeBinary } from './runtime/node-runtime.ts';
+import { freePort, immichSpec, postgresSpec, valkeySpec } from './runtime/programs.ts';
+import { Supervisor } from './runtime/supervisor.ts';
+
+const boot = {
+  phase: 'starting' as 'starting' | 'ready' | 'failed',
+  detail: '正在初始化数据库',
+};
+
+const webRoot = join(paths.upstream, 'web/build');
+
+/** 注入到首页的页面动作脚本：让总管能在应用内直接读写图库 */
+const ACTION_SCRIPT = '<script type="module" src="/__dopame/actions.js"></script>';
+
+/** 未就绪时给出一张能看懂的页面，而不是白屏 */
+function statusPage(supervisor: Supervisor): Response {
+  const rows = supervisor
+    .status()
+    .map(
+      (s) =>
+        `<tr><td>${s.name}</td><td class="${s.state}">${s.state}</td><td>${s.pid ?? '-'}</td><td>${
+          s.lastError ?? ''
+        }</td></tr>`,
+    )
+    .join('');
+  const html = `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>Immich 正在启动</title>
+<style>body{font:15px/1.6 system-ui,sans-serif;margin:0;padding:32px;background:#f7f7f9;color:#1b1b1f}
+h1{font-size:20px;margin:0 0 8px}table{border-collapse:collapse;margin-top:16px;font-size:14px}
+td,th{padding:6px 12px;border-bottom:1px solid #e3e3e8;text-align:left}
+.ready{color:#0a7a35}.failed{color:#b3261e}.restarting,.starting{color:#8a5a00}</style></head>
+<body><h1>Immich 正在启动</h1><p>${boot.detail}</p>
+<table><tr><th>服务</th><th>状态</th><th>PID</th><th>错误</th></tr>${rows}</table>
+<p style="margin-top:16px;color:#666">如果长时间停在这里，请查看应用数据目录下的 <code>logs/</code>。</p></body></html>`;
+  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' }, status: 503 });
+}
+
+/** 同源反代：请求体与响应体双向流式转发 */
+async function proxy(request: Request, port: number): Promise<Response> {
+  const url = new URL(request.url);
+  const target = new URL(url.pathname + url.search, `http://127.0.0.1:${port}`);
+  const headers = new Headers(request.headers);
+  // Bun 的 fetch 会自动解压响应体，若让上游压缩，转发出去的字节已是明文，
+  // 却还带着 content-encoding: br，浏览器会直接解压失败。所以要求上游别压。
+  headers.set('accept-encoding', 'identity');
+  headers.delete('host');
+
+  const init: RequestInit = { method: request.method, headers, redirect: 'manual' };
+  if (request.method !== 'GET' && request.method !== 'HEAD') init.body = request.body;
+
+  const res = await fetch(target, init);
+  const outHeaders = new Headers(res.headers);
+  outHeaders.delete('content-encoding');
+  outHeaders.delete('content-length');
+  outHeaders.delete('transfer-encoding');
+  // 上游把绝对地址写进 Location 时改回同源相对路径
+  const loc = outHeaders.get('location');
+  if (loc?.startsWith(`http://127.0.0.1:${port}`)) {
+    outHeaders.set('location', loc.slice(`http://127.0.0.1:${port}`.length) || '/');
+  }
+  return new Response(res.body, { status: res.status, headers: outHeaders });
+}
+
+/** 前端静态资源：命中文件直接返回，其余交给 SPA 的 index.html */
+async function serveStatic(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const rel = decodeURIComponent(url.pathname);
+
+  // 页面动作脚本：由本层提供，与上游产物分开，升级上游不会被覆盖
+  if (rel === '/__dopame/actions.js') {
+    const script = Bun.file(join(import.meta.dir, 'page/actions.js'));
+    if (await script.exists()) {
+      return new Response(script, {
+        headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' },
+      });
+    }
+    return new Response('// actions 未打包', { headers: { 'content-type': 'text/javascript; charset=utf-8' } });
+  }
+
+  const candidate = join(webRoot, rel);
+  if (!candidate.startsWith(webRoot)) return new Response('forbidden', { status: 403 });
+
+  const file = Bun.file(candidate);
+  if (await file.exists()) return new Response(file);
+
+  const indexPath = join(webRoot, 'index.html');
+  const index = Bun.file(indexPath);
+  if (await index.exists()) {
+    const html = await index.text();
+    if (html.includes('</body>')) {
+      return new Response(html.replace('</body>', `${ACTION_SCRIPT}</body>`), {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      });
+    }
+    return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+  }
+  return new Response('前端产物缺失：upstream/web/build', { status: 500 });
+}
+
+async function main(): Promise<void> {
+  const pgPort = await freePort();
+  const cachePort = await freePort();
+  const immichPort = await freePort();
+
+  const db = databaseConfig(pgPort);
+  const cache = cacheConfig(cachePort);
+  const immich = immichConfig(db, cache, immichPort);
+
+  const nodeBinary = await ensureNodeBinary();
+  const started = new Supervisor([
+    postgresSpec(pgPort),
+    valkeySpec(cachePort),
+    immichSpec(immichPort, immich.env, nodeBinary),
+  ]);
+
+  const server = Bun.serve({
+    // 本地联调可固定端口；平台上交给运行时分配（0 = 内核选）
+    port: Number(process.env.APP_PORT ?? 0),
+    idleTimeout: 120,
+    fetch: async (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname.startsWith('/api/')) {
+        if (boot.phase !== 'ready') return statusPage(started);
+        return proxy(request, immichPort);
+      }
+      if (boot.phase === 'failed') return statusPage(started);
+      return serveStatic(request);
+    },
+  });
+
+  void (async () => {
+    try {
+      await bootstrap();
+      await started.start('postgres');
+      await ensureDatabase(db);
+      await started.start('valkey');
+      await started.start('immich-server');
+      boot.phase = 'ready';
+      boot.detail = '已就绪';
+      console.log(`[immich] 就绪，监听 ${server.port}，数据目录 ${paths.data}`);
+    } catch (err) {
+      boot.phase = 'failed';
+      boot.detail = err instanceof Error ? err.message : String(err);
+      console.error(`[immich] 启动失败：${boot.detail}`);
+      for (const s of started.status()) console.error(`  ${s.name}: ${s.state} ${s.lastError ?? ''}`);
+    }
+  })();
+
+  const shutdown = async (): Promise<void> => {
+    await started.stopAll();
+    server.stop();
+    process.exit(0);
+  };
+  process.on('SIGTERM', () => void shutdown());
+  process.on('SIGINT', () => void shutdown());
+
+  console.log(`[immich] 后端已监听 ${server.port}`);
+}
+
+void main();

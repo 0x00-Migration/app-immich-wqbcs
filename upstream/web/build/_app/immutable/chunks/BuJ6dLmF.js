@@ -1,0 +1,1 @@
+import{m as e}from"./BzAlNfos.js";import"./Bmb-sPsR.js";var t=e({isDragging:!1,files:[]});export{t};
