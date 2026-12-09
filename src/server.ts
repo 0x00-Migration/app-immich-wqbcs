@@ -83,7 +83,9 @@ async function serveStatic(request: Request): Promise<Response> {
         headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' },
       });
     }
-    return new Response('// actions 未打包', { headers: { 'content-type': 'text/javascript; charset=utf-8' } });
+    return new Response('// actions 未打包', {
+      headers: { 'content-type': 'text/javascript; charset=utf-8' },
+    });
   }
 
   const candidate = join(webRoot, rel);

@@ -9,7 +9,10 @@ const api = async (path, init = {}) => {
   const res = await fetch(`/api${path}`, {
     credentials: 'same-origin',
     ...init,
-    headers: { ...(init.body instanceof FormData ? {} : { 'content-type': 'application/json' }), ...init.headers },
+    headers: {
+      ...(init.body instanceof FormData ? {} : { 'content-type': 'application/json' }),
+      ...init.headers,
+    },
   });
   const type = res.headers.get('content-type') ?? '';
   const body = type.includes('application/json') ? await res.json() : await res.text();
@@ -74,8 +77,12 @@ const definitions = {
       const body = { size: limit, page: 1, withExif: true };
       if (args.query) body.originalFileName = String(args.query);
       if (args.takenAfter || args.takenBefore) {
-        body.takenAfter = args.takenAfter ? new Date(`${args.takenAfter}T00:00:00Z`).toISOString() : undefined;
-        body.takenBefore = args.takenBefore ? new Date(`${args.takenBefore}T23:59:59Z`).toISOString() : undefined;
+        body.takenAfter = args.takenAfter
+          ? new Date(`${args.takenAfter}T00:00:00Z`).toISOString()
+          : undefined;
+        body.takenBefore = args.takenBefore
+          ? new Date(`${args.takenBefore}T23:59:59Z`).toISOString()
+          : undefined;
       }
       const result = await api('/search/metadata', { method: 'POST', body: JSON.stringify(body) });
       const items = (result.assets?.items ?? []).map((a) => ({
@@ -122,7 +129,9 @@ const definitions = {
       required: ['email'],
     },
     handler: async (args) => {
-      const email = String(args.email ?? '').trim().toLowerCase();
+      const email = String(args.email ?? '')
+        .trim()
+        .toLowerCase();
       if (!email) throw Object.assign(new Error('邮箱不能为空'), { status: 400 });
       let albumId = args.albumId ? String(args.albumId) : '';
       if (!albumId) {

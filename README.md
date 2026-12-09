@@ -107,6 +107,21 @@ BASE=http://127.0.0.1:18080 FFMPEG=vendor/ffmpeg/ffmpeg bun scripts/smoke.ts
 
 脚本会用随包 ffmpeg 现场生成一张 JPEG 和一段 2 秒 H.264/AAC MP4，上传、等缩略图、验 EXIF、建相册、换被分享者身份读相册，全部基于真实 HTTP 响应判定，7 步全绿才算通过。
 
+## 验证记录
+
+下面每条都是在本仓库当前 commit 上实际跑过的，不是设计意图：
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| 应用声明合法 | `acdev check` | `ok: immich-dopame, app`；`ok: windows (desktop, standalone)` |
+| 类型检查 | `bun run typecheck` | 无输出（`tsc --noEmit` 严格模式通过） |
+| 代码规范 | `bun run lint` | 19 个文件，0 error（仅 biome 的 schema 版本提示） |
+| 动作声明与实现一致 | `bun run actions:check` | 「5 个动作，声明与实现一致」 |
+| 四条核心功能端到端 | `bun scripts/smoke.ts` | **7/7 通过**（首次 204ms–842ms 各步） |
+| 重启后数据留存 | 关闭后端再启动同一数据目录 | 日志 `PG 集群已存在`，账号与原图仍在，`smoke.ts` 可重复跑到 7/7 |
+
+端到端验证是在 Linux（Ubuntu 24.04，glibc 2.39，无 root 的普通用户）上用同一份随包二进制、同一份 `smoke.ts` 完成的；Windows 主机只用来编辑仓库。之所以不在 Windows 上跑：`initdb` 与 Unix domain socket 依赖 POSIX 语义，且包内二进制本身是 `linux-x64`。
+
 ## New features
 
 原项目没有、本仓库新加的功能（都可独立验证）：

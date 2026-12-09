@@ -39,7 +39,7 @@ async function callJson<T>(path: string, init: RequestInit = {}, token?: string)
   return (text ? JSON.parse(text) : null) as T;
 }
 
-const postJson = (path: string, body: unknown): RequestInit => ({
+const postJson = (body: unknown): RequestInit => ({
   method: 'POST',
   headers: { 'content-type': 'application/json' },
   body: JSON.stringify(body),
@@ -58,12 +58,26 @@ async function makeMedia(): Promise<{ jpg: string; mp4: string }> {
     const proc = Bun.spawn([ffmpeg, '-y', '-hide_banner', '-loglevel', 'error', ...args]);
     assert((await proc.exited) === 0, `ffmpeg 生成素材失败：${args.join(' ')}`);
   };
-  if (!existsSync(jpg)) await gen(['-f', 'lavfi', '-i', 'color=c=0x3366cc:s=640x480', '-frames:v', '1', '-q:v', '3', jpg]);
+  if (!existsSync(jpg))
+    await gen(['-f', 'lavfi', '-i', 'color=c=0x3366cc:s=640x480', '-frames:v', '1', '-q:v', '3', jpg]);
   if (!existsSync(mp4)) {
     await gen([
-      '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=15:duration=2',
-      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2',
-      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', mp4,
+      '-f',
+      'lavfi',
+      '-i',
+      'testsrc=size=320x240:rate=15:duration=2',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=440:duration=2',
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'aac',
+      '-shortest',
+      mp4,
     ]);
   }
   assert(existsSync(jpg) && existsSync(mp4), '素材未生成');
@@ -72,7 +86,11 @@ async function makeMedia(): Promise<{ jpg: string; mp4: string }> {
 
 async function uploadOne(token: string, file: string, mime: string): Promise<string> {
   const form = new FormData();
-  form.append('assetData', new Blob([await Bun.file(file).arrayBuffer()], { type: mime }), file.split('/').pop() ?? 'file');
+  form.append(
+    'assetData',
+    new Blob([await Bun.file(file).arrayBuffer()], { type: mime }),
+    file.split('/').pop() ?? 'file',
+  );
   form.append('fileCreatedAt', TAKEN);
   form.append('fileModifiedAt', TAKEN);
   form.append('filename', file.split('/').pop() ?? 'file');
@@ -98,17 +116,20 @@ const steps: { name: string; run: () => Promise<string> }[] = [
   {
     name: '1 首启建 admin（已存在则登录）',
     run: async () => {
-      const res = await call('/api/auth/admin-sign-up', postJson('', ADMIN));
+      const res = await call('/api/auth/admin-sign-up', postJson(ADMIN));
       if (res.ok) {
         const body = (await res.json()) as { accessToken: string; name: string };
         state.adminToken = body.accessToken;
         return `首次启动即建成管理员 ${body.name}`;
       }
       assert(res.status === 400, `注册接口异常：${res.status}`);
-      const login = await callJson<{ accessToken: string; userId: string }>('/api/auth/login', postJson('', {
-        email: ADMIN.email,
-        password: ADMIN.password,
-      }));
+      const login = await callJson<{ accessToken: string; userId: string }>(
+        '/api/auth/login',
+        postJson({
+          email: ADMIN.email,
+          password: ADMIN.password,
+        }),
+      );
       state.adminToken = login.accessToken;
       return '已初始化，管理员登录成功';
     },
@@ -116,20 +137,27 @@ const steps: { name: string; run: () => Promise<string> }[] = [
   {
     name: '2 第二个用户可创建并登录',
     run: async () => {
-      const list = await callJson<Array<{ id: string; email: string }>>('/api/admin/users', {}, state.adminToken);
+      const list = await callJson<Array<{ id: string; email: string }>>(
+        '/api/admin/users',
+        {},
+        state.adminToken,
+      );
       let userId = list.find((u) => u.email === FRIEND.email)?.id;
       if (!userId) {
         const created = await callJson<{ id: string }>(
           '/api/admin/users',
-          postJson('', { ...FRIEND, quotaSizeInBytes: null }),
+          postJson({ ...FRIEND, quotaSizeInBytes: null }),
           state.adminToken,
         );
         userId = created.id;
       }
-      const login = await callJson<{ accessToken: string }>('/api/auth/login', postJson('', {
-        email: FRIEND.email,
-        password: FRIEND.password,
-      }));
+      const login = await callJson<{ accessToken: string }>(
+        '/api/auth/login',
+        postJson({
+          email: FRIEND.email,
+          password: FRIEND.password,
+        }),
+      );
       assert(login.accessToken, '第二用户登录失败');
       state.friendId = userId;
       state.friendToken = login.accessToken;
@@ -166,7 +194,11 @@ const steps: { name: string; run: () => Promise<string> }[] = [
         notes.push(`${label}缩略图 ${type.split(';')[0]}`);
       }
       const videoId = state.videoId as string;
-      const range = await call(`/api/assets/${videoId}/original`, { headers: { range: 'bytes=0-1023' } }, token);
+      const range = await call(
+        `/api/assets/${videoId}/original`,
+        { headers: { range: 'bytes=0-1023' } },
+        token,
+      );
       assert(range.ok || range.status === 206, `视频原片 Range 请求失败 ${range.status}`);
       const play = await call(`/api/assets/${videoId}/video/playback`, {}, token);
       const playType = play.headers.get('content-type') ?? '';
@@ -219,7 +251,7 @@ const steps: { name: string; run: () => Promise<string> }[] = [
       const token = state.adminToken as string;
       const album = await callJson<{ id: string; albumName: string }>(
         '/api/albums',
-        postJson('', { albumName: `Dopame 冒烟 ${new Date().toISOString().slice(0, 16)}` }),
+        postJson({ albumName: `Dopame 冒烟 ${new Date().toISOString().slice(0, 16)}` }),
         token,
       );
       assert(album.id, '相册未创建');
@@ -242,11 +274,9 @@ const steps: { name: string; run: () => Promise<string> }[] = [
         token,
       );
       // 换成被分享者的身份去读，这是"分享生效"的硬证据
-      const sharedAlbums = await callJson<Array<{ id: string; albumName?: string; assetCount?: number; assets?: unknown[] }>>(
-        '/api/albums?isShared=true',
-        {},
-        state.friendToken,
-      );
+      const sharedAlbums = await callJson<
+        Array<{ id: string; albumName?: string; assetCount?: number; assets?: unknown[] }>
+      >('/api/albums?isShared=true', {}, state.friendToken);
       const seen = sharedAlbums.find((item) => item.id === album.id);
       assert(seen, '被分享者的相册列表里没有这个相册');
       const count = seen.assetCount ?? seen.assets?.length ?? 0;
@@ -275,6 +305,12 @@ for (const step of steps) {
 const passed = results.filter((r) => r.ok).length;
 console.log(`\n${passed}/${results.length} 通过`);
 if (failed > 0) {
-  console.log(JSON.stringify(results.filter((r) => !r.ok), null, 2));
+  console.log(
+    JSON.stringify(
+      results.filter((r) => !r.ok),
+      null,
+      2,
+    ),
+  );
   process.exit(1);
 }

@@ -79,9 +79,7 @@
                       }
                     }
                   },
-                  "required": [
-                    "roots"
-                  ]
+                  "required": ["roots"]
                 }
               ]
             },
@@ -202,10 +200,26 @@
                   "properties": {
                     "name": { "type": "string", "pattern": "^[a-z0-9._-]{1,64}$" },
                     "role": { "enum": ["regular", "clear"], "description": "glass only" },
-                    "group": { "type": "string", "pattern": "^[a-z0-9._-]{1,64}$", "description": "glass only: a session-wide group name; windows (of any app) with the same group merge their window glass; page elements never merge across windows" },
-                    "spacing": { "type": "number", "minimum": 0, "maximum": 256, "description": "merge distance in logical pixels, default 10" },
-                    "overrides": { "type": "object", "additionalProperties": { "type": "string" }, "description": "parameter name (as --acde-glass-* without the prefix: blur, tint, outline, ...) to its CSS text" },
-                    "region": { "enum": ["window", "titlebar"], "description": "the whole window (default) or the title bar only" }
+                    "group": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9._-]{1,64}$",
+                      "description": "glass only: a session-wide group name; windows (of any app) with the same group merge their window glass; page elements never merge across windows"
+                    },
+                    "spacing": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 256,
+                      "description": "merge distance in logical pixels, default 10"
+                    },
+                    "overrides": {
+                      "type": "object",
+                      "additionalProperties": { "type": "string" },
+                      "description": "parameter name (as --acde-glass-* without the prefix: blur, tint, outline, ...) to its CSS text"
+                    },
+                    "region": {
+                      "enum": ["window", "titlebar"],
+                      "description": "the whole window (default) or the title bar only"
+                    }
                   }
                 }
               ]
@@ -272,9 +286,7 @@
           "description": "false: no backend; by default server.ts and the like are looked for"
         }
       },
-      "required": [
-        "type"
-      ],
+      "required": ["type"],
       "additionalProperties": false
     },
     {
@@ -353,9 +365,7 @@
                     "description": "The shell modules this service may use, reached in the service with ctx.import('acde:<name>'); acdev build writes them into the desktop manifest as {name, modules}"
                   }
                 },
-                "required": [
-                  "module"
-                ],
+                "required": ["module"],
                 "additionalProperties": false
               }
             ]
@@ -399,9 +409,7 @@
                             }
                           }
                         },
-                        "required": [
-                          "roots"
-                        ]
+                        "required": ["roots"]
                       }
                     ]
                   },
@@ -522,10 +530,26 @@
                         "properties": {
                           "name": { "type": "string", "pattern": "^[a-z0-9._-]{1,64}$" },
                           "role": { "enum": ["regular", "clear"], "description": "glass only" },
-                          "group": { "type": "string", "pattern": "^[a-z0-9._-]{1,64}$", "description": "glass only: a session-wide group name; windows (of any app) with the same group merge their window glass; page elements never merge across windows" },
-                          "spacing": { "type": "number", "minimum": 0, "maximum": 256, "description": "merge distance in logical pixels, default 10" },
-                          "overrides": { "type": "object", "additionalProperties": { "type": "string" }, "description": "parameter name (as --acde-glass-* without the prefix: blur, tint, outline, ...) to its CSS text" },
-                          "region": { "enum": ["window", "titlebar"], "description": "the whole window (default) or the title bar only" }
+                          "group": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9._-]{1,64}$",
+                            "description": "glass only: a session-wide group name; windows (of any app) with the same group merge their window glass; page elements never merge across windows"
+                          },
+                          "spacing": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 256,
+                            "description": "merge distance in logical pixels, default 10"
+                          },
+                          "overrides": {
+                            "type": "object",
+                            "additionalProperties": { "type": "string" },
+                            "description": "parameter name (as --acde-glass-* without the prefix: blur, tint, outline, ...) to its CSS text"
+                          },
+                          "region": {
+                            "enum": ["window", "titlebar"],
+                            "description": "the whole window (default) or the title bar only"
+                          }
                         }
                       }
                     ]
@@ -592,17 +616,12 @@
                 "description": "false: no backend; by default server.ts and the like are looked for"
               }
             },
-            "required": [
-              "id",
-              "entry"
-            ],
+            "required": ["id", "entry"],
             "additionalProperties": false
           }
         }
       },
-      "required": [
-        "type"
-      ],
+      "required": ["type"],
       "additionalProperties": false
     }
   ],
@@ -625,11 +644,7 @@
     "action": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "name",
-        "description",
-        "inputSchema"
-      ],
+      "required": ["name", "description", "inputSchema"],
       "description": "An operation agents and the system can ask of the app (apps.operate), shaped like a plugin tool; the page answers it with acde:actions handle(name, handler)",
       "properties": {
         "name": {
@@ -644,9 +659,7 @@
         },
         "inputSchema": {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "properties": {
             "type": {
               "const": "object"
@@ -656,9 +669,7 @@
         },
         "outputSchema": {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "properties": {
             "type": {
               "const": "object"
@@ -679,11 +690,7 @@
               "description": "It deletes or overwrites; review is stricter"
             },
             "toolRisk": {
-              "enum": [
-                "readOnly",
-                "risky",
-                "destructive"
-              ],
+              "enum": ["readOnly", "risky", "destructive"],
               "description": "The review tier; it can only raise the tier the system sets"
             }
           }
@@ -695,9 +702,7 @@
         "target": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "properties": {
             "type": {
               "type": "string",

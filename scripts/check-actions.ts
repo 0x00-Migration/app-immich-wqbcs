@@ -4,19 +4,23 @@
  * 为什么要有这个门禁：FAQ 明确写"README 描述但未声明不予计分"，
  * 反过来声明了却没有实现，总管调用会直接失败。两个方向都要卡住。
  */
-const root = new URL('..', import.meta.url).pathname;
+const root = `${import.meta.dir}/../`;
 const configText = await Bun.file(`${root}acde.config.jsonc`).text();
 const pageText = await Bun.file(`${root}src/page/actions.js`).text();
 
 /** 去掉 // 行注释（配置里有中文注释，JSON.parse 不认） */
 const stripped = configText.replace(/^\s*\/\/.*$/gm, '');
-const config = JSON.parse(stripped) as { actions?: Array<{ name: string; description: string; inputSchema: unknown }> };
+const config = JSON.parse(stripped) as {
+  actions?: Array<{ name: string; description: string; inputSchema: unknown }>;
+};
 
 const declared = (config.actions ?? []).map((action) => action.name);
 
 /** 页面里 definitions 对象的键名就是注册的处理器名 */
 const block = pageText.split('const definitions = {')[1]?.split('\n};')[0] ?? '';
-const implemented = [...block.matchAll(/^ {2}([a-z][a-z0-9_]*): \{/gm)].map((m) => m[1]);
+const implemented = [...block.matchAll(/^ {2}([a-z][a-z0-9_]*): \{/gm)]
+  .map((m) => m[1])
+  .filter((name): name is string => typeof name === 'string');
 
 const problems: string[] = [];
 for (const name of declared) {
