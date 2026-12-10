@@ -165,6 +165,8 @@ export class Supervisor {
     });
 
     const deadline = Date.now() + (svc.spec.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS);
+    const startedAt = Date.now();
+    let nextNotice = startedAt + 30_000;
     while (Date.now() < deadline) {
       if (svc.child === null) {
         throw new Error(svc.lastError ?? `${svc.spec.name} 未能启动`);
@@ -178,6 +180,13 @@ export class Supervisor {
         }
       } catch {
         // 未就绪，继续轮询
+      }
+      // 慢机器上首启可能要好几分钟，日志里要有心跳，否则看起来像卡死
+      if (Date.now() >= nextNotice) {
+        nextNotice += 30_000;
+        console.log(
+          `[immich] 等待 ${svc.spec.name} 就绪，已 ${Math.round((Date.now() - startedAt) / 1000)}s`,
+        );
       }
       await sleep(400);
     }

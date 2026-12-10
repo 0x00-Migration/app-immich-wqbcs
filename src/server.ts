@@ -34,7 +34,7 @@ function statusPage(supervisor: Supervisor): Response {
         }</td></tr>`,
     )
     .join('');
-  const html = `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>Immich 正在启动</title>
+  const html = `<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta http-equiv="refresh" content="5"><title>Immich 正在启动</title>
 <style>body{font:15px/1.6 system-ui,sans-serif;margin:0;padding:32px;background:#f7f7f9;color:#1b1b1f}
 h1{font-size:20px;margin:0 0 8px}table{border-collapse:collapse;margin-top:16px;font-size:14px}
 td,th{padding:6px 12px;border-bottom:1px solid #e3e3e8;text-align:left}

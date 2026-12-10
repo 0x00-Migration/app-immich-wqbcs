@@ -4,7 +4,7 @@
  * 幂等：每步都可重复执行；只有 PG_VERSION 不存在时才 initdb。
  * 所有路径来自 paths.ts，所有连接走 unix socket。
  */
-import { chmodSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DatabaseConfig } from './config.ts';
 import { paths } from './paths.ts';
@@ -85,6 +85,40 @@ export function ensureExecutables(): number {
   return fixed;
 }
 
+/**
+ * 清掉上次被强杀留下的 postmaster.pid。
+ *
+ * PG 只认锁文件里的 PID，不认"这个进程还在不在"：上一次是被 SIGKILL 或者整机掉电带走的，
+ * 锁文件还在、PID 又被别的进程复用，下一次启动就会直接 `lock file "postmaster.pid" already exists`
+ * 退出，用户看到的是"应用启动失败"，而数据其实完好。这里按"PID 是否真的属于本数据目录的
+ * postgres"来判断，不成立就删锁文件，让 PG 正常起来。
+ */
+export function clearStalePgLock(): boolean {
+  const lock = join(paths.pgData, 'postmaster.pid');
+  if (!existsSync(lock)) return false;
+  // 非 Linux（开发机的 Windows/macOS）没有 /proc，且 PG 本来也跑不起来，不做判断
+  if (!existsSync('/proc')) return false;
+
+  let alive: boolean;
+  try {
+    const pid = Number(readFileSync(lock, 'utf8').split('\n')[0]?.trim());
+    if (!Number.isInteger(pid) || pid <= 0) {
+      alive = false;
+    } else {
+      const cmdline = readFileSync(`/proc/${pid}/cmdline`, 'utf8');
+      alive = cmdline.includes('postgres') && cmdline.includes(paths.pgData);
+    }
+  } catch {
+    // 进程不存在（读不到 /proc/<pid>）或锁文件读不出来，都按残留处理
+    alive = false;
+  }
+
+  if (alive) return false;
+  unlinkSync(lock);
+  console.log('[immich] 已清理残留的 postmaster.pid（上次进程已不在）');
+  return true;
+}
+
 /** 首次启动才 initdb；已初始化则直接返回 false */
 export async function ensureCluster(): Promise<boolean> {
   if (existsSync(join(paths.pgData, 'PG_VERSION'))) return false;
@@ -157,4 +191,5 @@ export async function bootstrap(): Promise<void> {
   if (fixed > 0) console.log(`[immich] 已补回 ${fixed} 个文件的可执行位`);
   const fresh = await ensureCluster();
   console.log(`[immich] PG 集群${fresh ? '已初始化' : '已存在'}`);
+  clearStalePgLock();
 }

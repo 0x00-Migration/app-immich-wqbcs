@@ -130,8 +130,9 @@ export function immichSpec(port: number, env: Record<string, string>, nodeBinary
     cwd: join(paths.upstream, 'server'),
     env,
     ready: httpReady(port, '/api/server/ping'),
-    // 首次启动要把上游全部迁移跑完（真机首次实测约 4–5 分钟，DB 为空时最慢），
-    // 给足 10 分钟；之后的启动通常几十秒。
-    readyTimeoutMs: 600_000,
+    // 首次启动要跑完上游全部迁移（空库最慢：真机 TCG 实测 3–10 分钟，慢机器上更久），
+    // 这里给足 30 分钟。这个值只在"多久算卡死"时用到，机器快的时候几十秒就就绪，
+    // 并不会因此变慢；反过来给太紧会把一个正在正常跑迁移的进程当成失败杀掉。
+    readyTimeoutMs: 1_800_000,
   };
 }
