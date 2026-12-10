@@ -36,6 +36,13 @@ export const paths = {
   buildData: join(bundleRoot, 'vendor/build-data'),
   /** 随包 ffmpeg / ffprobe（静态编译，不依赖系统库） */
   ffmpegBin: join(bundleRoot, 'vendor/ffmpeg'),
+  /**
+   * 随包的系统级动态库：PostgreSQL / Valkey 的官方构建链接了 libicu、libssl、
+   * libsystemd 等发行版库，而 Dopame 这类 NixOS 派生系统不把它们放在加载器默认
+   * 路径上。只通过二进制自带的 `$ORIGIN` 相对 RPATH 生效（见 tools/patch-rpath.sh），
+   * 绝不进 `LD_LIBRARY_PATH`——那会污染一切子进程。
+   */
+  syslibs: join(bundleRoot, 'vendor/syslibs'),
 } as const;
 
 export type Paths = typeof paths;

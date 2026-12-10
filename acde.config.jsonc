@@ -4,7 +4,7 @@
   "type": "app",
   "id": "immich",
   "label": "Immich",
-  "icon": "photo",
+  "icon": "camera-photo",
   "entry": "/",
   // NestJS + PostgreSQL + Valkey 跑在同一进程组里；1 GiB 堆 → 沙箱 4 GiB 上限内
   "heapMb": 1024,
@@ -23,6 +23,7 @@
       "vendor/valkey",
       "vendor/node",
       "vendor/ffmpeg",
+      "vendor/syslibs",
       "vendor/build-data",
       "upstream/server/dist",
       "upstream/server/node_modules",

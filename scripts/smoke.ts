@@ -45,9 +45,14 @@ const postJson = (body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
-/** 现场生成一张 JPEG 和一段 2 秒 H.264/AAC MP4 */
+/**
+ * 现场生成一张 JPEG 和一段 2 秒 H.264/AAC MP4。
+ *
+ * 每次都重新生成，并且让画面内容随机（颜色 / 色相）——Immich 的重复检测按内容哈希，
+ * 素材换名字但字节一样时上传会返回 status=duplicate，判定就落在上一轮的旧资产上了。
+ */
 async function makeMedia(): Promise<{ jpg: string; mp4: string }> {
-  const { mkdirSync, existsSync } = await import('node:fs');
+  const { mkdirSync } = await import('node:fs');
   const { join } = await import('node:path');
   const dir = process.env.MEDIA_DIR ?? '/tmp/immich-smoke';
   mkdirSync(dir, { recursive: true });
@@ -58,47 +63,50 @@ async function makeMedia(): Promise<{ jpg: string; mp4: string }> {
     const proc = Bun.spawn([ffmpeg, '-y', '-hide_banner', '-loglevel', 'error', ...args]);
     assert((await proc.exited) === 0, `ffmpeg 生成素材失败：${args.join(' ')}`);
   };
-  if (!existsSync(jpg))
-    await gen(['-f', 'lavfi', '-i', 'color=c=0x3366cc:s=640x480', '-frames:v', '1', '-q:v', '3', jpg]);
-  if (!existsSync(mp4)) {
-    await gen([
-      '-f',
-      'lavfi',
-      '-i',
-      'testsrc=size=320x240:rate=15:duration=2',
-      '-f',
-      'lavfi',
-      '-i',
-      'sine=frequency=440:duration=2',
-      '-c:v',
-      'libx264',
-      '-pix_fmt',
-      'yuv420p',
-      '-c:a',
-      'aac',
-      '-shortest',
-      mp4,
-    ]);
-  }
-  assert(existsSync(jpg) && existsSync(mp4), '素材未生成');
+  const color = `0x${Math.floor(Math.random() * 0xffffff)
+    .toString(16)
+    .padStart(6, '0')}`;
+  const hue = Math.floor(Math.random() * 360);
+  await gen(['-f', 'lavfi', '-i', `color=c=${color}:s=640x480`, '-frames:v', '1', '-q:v', '3', jpg]);
+  await gen([
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc=size=320x240:rate=15:duration=2',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=440:duration=2',
+    '-vf',
+    `hue=h=${hue}`,
+    '-c:v',
+    'libx264',
+    '-pix_fmt',
+    'yuv420p',
+    '-c:a',
+    'aac',
+    '-shortest',
+    mp4,
+  ]);
   return { jpg, mp4 };
 }
 
 async function uploadOne(token: string, file: string, mime: string): Promise<string> {
+  // 每次运行用唯一文件名：Immich 会把内容相同的上传判为重复并直接返回已有资产，
+  // 那样第二次跑的判据就落在上一轮的残留状态上，测不出真实链路。
+  const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const name = `${stamp}-${file.split('/').pop() ?? 'file'}`;
   const form = new FormData();
-  form.append(
-    'assetData',
-    new Blob([await Bun.file(file).arrayBuffer()], { type: mime }),
-    file.split('/').pop() ?? 'file',
-  );
+  form.append('assetData', new Blob([await Bun.file(file).arrayBuffer()], { type: mime }), name);
   form.append('fileCreatedAt', TAKEN);
   form.append('fileModifiedAt', TAKEN);
-  form.append('filename', file.split('/').pop() ?? 'file');
+  form.append('filename', name);
   const res = await call('/api/assets', { method: 'POST', body: form }, token);
   const text = await res.text();
   assert(res.ok, `上传失败 ${res.status} ${text.slice(0, 300)}`);
   const body = JSON.parse(text) as { id?: string; status?: string };
   assert(body.id, `上传未返回资产 id：${text.slice(0, 200)}`);
+  assert(body.status === 'created', `上传未创建新资产（${body.status}），疑似命中重复判定`);
   return body.id;
 }
 
@@ -117,21 +125,25 @@ const steps: { name: string; run: () => Promise<string> }[] = [
     name: '1 首启建 admin（已存在则登录）',
     run: async () => {
       const res = await call('/api/auth/admin-sign-up', postJson(ADMIN));
+      let fresh = false;
       if (res.ok) {
-        const body = (await res.json()) as { accessToken: string; name: string };
-        state.adminToken = body.accessToken;
-        return `首次启动即建成管理员 ${body.name}`;
+        const body = (await res.json()) as { name?: string };
+        assert(body.name, '注册成功但响应里没有用户');
+        fresh = true;
+      } else {
+        assert(res.status === 400, `注册接口异常：${res.status}`);
       }
-      assert(res.status === 400, `注册接口异常：${res.status}`);
+      // 注册接口返回的 token 在真机上不可用（会话尚未落库），统一改用登录换 token，
+      // 这也正是真实用户首次进入应用要走的路径。
       const login = await callJson<{ accessToken: string; userId: string }>(
         '/api/auth/login',
-        postJson({
-          email: ADMIN.email,
-          password: ADMIN.password,
-        }),
+        postJson({ email: ADMIN.email, password: ADMIN.password }),
       );
+      assert(login.accessToken, '管理员登录未返回 token');
       state.adminToken = login.accessToken;
-      return '已初始化，管理员登录成功';
+      const me = await callJson<{ isAdmin: boolean }>('/api/users/me', {}, state.adminToken);
+      assert(me.isAdmin, '登录成功但不是管理员');
+      return fresh ? '首次启动即建成管理员，登录校验通过' : '已初始化，管理员登录成功';
     },
   },
   {
@@ -184,7 +196,8 @@ const steps: { name: string; run: () => Promise<string> }[] = [
         ['视频', state.videoId as string],
       ] as const) {
         let type = '';
-        for (let i = 0; i < 40 && !type; i++) {
+        // 软件模拟的机器上首次缩略图要等 worker 连接与 ffmpeg/sharp 预热，给足 120 秒
+        for (let i = 0; i < 120 && !type; i++) {
           const res = await call(`/api/assets/${id}/thumbnail?size=thumbnail`, {}, token);
           const ct = res.headers.get('content-type') ?? '';
           if (res.ok && ct.startsWith('image/')) type = ct;

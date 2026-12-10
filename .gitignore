@@ -22,8 +22,16 @@ upstream/server/*
 upstream/web/*
 !upstream/web/build/
 
-# 运行期数据与日志绝不入库
-data/
+# 运行期数据与日志绝不入库（后端 cwd 就是数据目录，直接跑源码时这些会落在仓库根）
+# 用前导 / 锚定到仓库根，避免误伤 vendor/pg 这类同名目录
+/data/
+/pg/
+/pg-run/
+/media/
+/upload/
+/sockets/
+/runtime/
+/logs/
 *.log
 
 # 编辑器

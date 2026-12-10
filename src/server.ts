@@ -7,6 +7,7 @@
 import { join } from 'node:path';
 import { bootstrap, ensureDatabase } from './bootstrap.ts';
 import { cacheConfig, databaseConfig, immichConfig } from './config.ts';
+import { ACTION_NAMES } from './page/action-names.ts';
 import { paths } from './paths.ts';
 import { ensureNodeBinary } from './runtime/node-runtime.ts';
 import { freePort, immichSpec, postgresSpec, valkeySpec } from './runtime/programs.ts';
@@ -108,7 +109,28 @@ async function serveStatic(request: Request): Promise<Response> {
   return new Response('前端产物缺失：upstream/web/build', { status: 500 });
 }
 
+/**
+ * 启动时核对页面动作脚本：声明的每个动作都必须在 `src/page/actions.js` 里注册处理器，
+ * 否则总管调用会落到 no_handler。这里只做核对与日志，不改变脚本内容。
+ */
+async function checkActions(): Promise<void> {
+  const script = Bun.file(join(import.meta.dir, 'page/actions.js'));
+  if (!(await script.exists())) {
+    console.warn('[immich] 页面动作脚本缺失：page/actions.js');
+    return;
+  }
+  const text = await script.text();
+  const missing = ACTION_NAMES.filter((name) => !text.includes(name));
+  if (missing.length > 0) {
+    console.warn(`[immich] 以下动作没有实现：${missing.join(', ')}`);
+    return;
+  }
+  console.log(`[immich] 页面动作已就绪：${ACTION_NAMES.length} 个（${ACTION_NAMES.join(', ')}）`);
+}
+
 async function main(): Promise<void> {
+  await checkActions();
+
   const pgPort = await freePort();
   const cachePort = await freePort();
   const immichPort = await freePort();

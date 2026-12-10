@@ -33,9 +33,17 @@
 | `src/runtime/node-runtime.ts` | 首启把 `vendor/node/bin/node.gz` 解到数据目录（单文件上限所致，见"已知问题"） |
 | `src/server.ts` | 唯一对外入口：同源反代 `/api/*`、托管前端产物、未就绪时输出状态页 |
 | `src/page/actions.js` | 页面侧动作实现（总管可调用的 5 个函数） |
+| `src/page/action-names.ts` | 5 个动作名的唯一真源，供启动自检与 `actions:check` 共用 |
 | `native/pgpathshim.c` | `LD_PRELOAD` 路径垫片：把 PG 写死的 `/usr/share/postgresql`、`/usr/lib/postgresql/14` 重写到包内路径，免 root、免 mount、免 ptrace |
+| `vendor/syslibs/` | 随包的 37 个系统级共享库（ICU、OpenSSL、Kerberos/LDAP、systemd、zstd…），Dopame 上系统不提供 |
+| `tools/patch-rpath.sh` | 给 PG / Valkey 的全部二进制写入 `$ORIGIN` 相对 `RPATH`，替代全局 `LD_LIBRARY_PATH` |
+| `tools/resolve-syslibs.sh` | 用 `objdump -p` 递归求共享库闭包，避免手写清单漏库 |
 
 为什么需要那个垫片：PostgreSQL 的二进制把安装前缀编死在里面，`postgresql.conf.sample` 还是个指向上级的符号链接。垫片拦截 `open/stat/realpath/...` 把这两个前缀改写到 `vendor/pg` 之下，于是 PG 可以在任意目录下以普通用户身份跑。
+
+为什么依赖库用 `RPATH` 而不用 `LD_LIBRARY_PATH`：Dopame 是 NixOS 派生系统，`libicu`、`libssl`、`libkrb5` 这些都不在加载器默认路径里，必须随包带。但**不能全局设 `LD_LIBRARY_PATH`**——`initdb` 会 fork `/bin/sh`，环境变量会被继承，随包的 Debian 版 `readline` 一遮蔽系统 `readline`，系统的 `sh` 就报 `undefined symbol: rl_completion_rewrite_hook`，`initdb` 直接失败。改成给每个二进制写 `$ORIGIN` 相对的 `RPATH` 后，只有目标二进制自己看到这些库，任何子进程环境都干净。
+
+`upstream/server/node_modules/exiftool-vendored.pl/bin/exiftool` 需要可执行位。归档/复制流程会丢 755，因此 `src/bootstrap.ts` 每次启动都会把 PG、Valkey、ffmpeg、exiftool 这几处对齐成 `0755`（幂等），并把补了几个文件写进日志——不依赖打包环节正确。
 
 ## Services
 
@@ -48,6 +56,7 @@
 | Immich server / microservices | 3.4.2（同一个 bundle，`dist/main.js` 同时拉起 API 与后台任务） | 绑 `127.0.0.1` 随机端口，由后端反代成同源 `/api/*` |
 | Node 运行时 | 22.20.0 | 子进程，跑 Immich 的 NestJS |
 | ffmpeg / ffprobe | 7.0.2 静态构建 | 子进程，做缩略图与视频转码；静态链接，不依赖系统库 |
+| exiftool | 13.x（随 `exiftool-vendored.pl`） | 子进程，读照片与视频的 EXIF/元数据 |
 | geodata | 随包 55MB | 反向地理编码用的城市与国家数据 |
 
 **对外只有一个 HTTP 入口**：页面与接口同源，浏览器里只看到 `/` 和 `/api/*`。PG、Valkey、Immich 本体都不对页面暴露端口。
@@ -109,18 +118,29 @@ BASE=http://127.0.0.1:18080 FFMPEG=vendor/ffmpeg/ffmpeg bun scripts/smoke.ts
 
 ## 验证记录
 
-下面每条都是在本仓库当前 commit 上实际跑过的，不是设计意图：
+下面每条都是在仓库当前 commit 上实际跑过的，不是设计意图：
 
-| 检查 | 命令 | 结果 |
-|---|---|---|
-| 应用声明合法 | `acdev check` | `ok: immich-dopame, app`；`ok: windows (desktop, standalone)` |
-| 类型检查 | `bun run typecheck` | 无输出（`tsc --noEmit` 严格模式通过） |
-| 代码规范 | `bun run lint` | 19 个文件，0 error（仅 biome 的 schema 版本提示） |
-| 动作声明与实现一致 | `bun run actions:check` | 「5 个动作，声明与实现一致」 |
-| 四条核心功能端到端 | `bun scripts/smoke.ts` | **7/7 通过**（首次 204ms–842ms 各步） |
-| 重启后数据留存 | 关闭后端再启动同一数据目录 | 日志 `PG 集群已存在`，账号与原图仍在，`smoke.ts` 可重复跑到 7/7 |
+| 检查 | 环境 | 命令 | 结果 |
+|---|---|---|---|
+| 应用声明合法 | Windows | `acdev check` | `ok: immich-dopame, app`；`ok: windows (desktop, standalone)` |
+| 类型检查 | Windows | `bun run typecheck` | 无输出（`tsc --noEmit` 严格模式通过） |
+| 代码规范 | Windows | `bun run lint` | 20 个文件，0 error（仅 biome 的 schema 版本提示） |
+| 动作声明与实现一致 | Windows | `bun run actions:check` | 「5 个动作，声明与实现一致」 |
+| 组合门禁 | Windows | `bun run verify` | 全绿（biome + tsc + acdev check + actions:check） |
+| **四条核心功能端到端** | **Dopame 26.11 真机** | `BASE=http://127.0.0.1:2283 bun scripts/smoke.ts` | **7/7 通过** |
+| 干净目录首装 | Dopame 真机 | 删除数据目录后启动 | 从零 `initdb` → 全量迁移 → 就绪，`ping` 200 |
+| 二次启动数据留存 | Dopame 真机 | 杀进程后同一数据目录重启 | 日志 `PG 集群已存在`，账号、原图、缩略图都在，`smoke.ts` 可重复跑到 7/7 |
 
-端到端验证是在 Linux（Ubuntu 24.04，glibc 2.39，无 root 的普通用户）上用同一份随包二进制、同一份 `smoke.ts` 完成的；Windows 主机只用来编辑仓库。之所以不在 Windows 上跑：`initdb` 与 Unix domain socket 依赖 POSIX 语义，且包内二进制本身是 `linux-x64`。
+真机实测数据（Dopame `BUILD_ID=26.11.20261121.2786a2a`，内核 `7.3.6 #1-NixOS SMP PREEMPT_RT`，QEMU TCG 软件模拟、无硬件虚拟化）：
+
+- 首装（空数据目录）：`initdb` + 61 个迁移 + 解出 Node 运行时，到 `/api/server/ping` 返回 200 约 6–7 分钟
+- 二次启动（已有数据）：约 4–5 分钟，其中绝大部分是 NestJS 装配与迁移校验
+- `smoke.ts` 7 步耗时：`0.2s / 1.2s / 5.9s / 7.3s / 128s / 1.6s / 4.6s`（第 5 步含等待缩略图生成）
+- 身份：以 UID 65534 的普通用户运行（PG 拒绝 root 启动，与真实安装一致）
+
+Windows 主机只用来编辑仓库与跑静态门禁：`initdb` 与 Unix domain socket 依赖 POSIX 语义，且包内二进制是 `linux-x64`。`acdev build` 在 Windows 上会因为符号链接与文件数量长时间挂住，真机构建与运行都以 Dopame guest 为准。
+
+**宿主基线**：随包的 PostgreSQL/VectorChord 与 Valkey 9 取自官方镜像，二进制要求 `glibc ≥ 2.38`（Valkey 9 的二进制直接引用 `GLIBC_2.38` 符号，`libstdc++` 需要 `GLIBC_2.36`）。Dopame 满足这个基线，所以"装完即用"成立；更老的用户态（例如 Ubuntu 22.04 的 glibc 2.35）跑不起来，限制点在基座而不是适配层——真要下探，把 `tools/fetch-pg-rootfs.sh` 的镜像 tag 换成更老的版本重新抽包即可，代价是多带一份 libc。这条是在云主机（Ubuntu 22.04）上实测撞出来的，不是推测。
 
 ## New features
 
@@ -169,11 +189,13 @@ BASE=http://127.0.0.1:18080 FFMPEG=vendor/ffmpeg/ffmpeg bun scripts/smoke.ts
 2. **没有邮件**：未配置 SMTP，邀请邮件、找回密码邮件都发不出去。相册共享请用"添加用户"，不要用"通过邮箱邀请"。
 3. **外部共享链接不可用**：Immich 的 shared link 需要外部可访问的域名，平台内页面固定 `http://acde.local`，链接只在应用内有效。
 4. **没有备份/restic**：Immich 自带的 FUTO 备份功能随包未提供 restic，启动日志会有一行 `restic was not found on PATH` 的警告，属预期。
-5. **只有 amd64**：随包二进制是 `linux-x64`（PG、Valkey、Node、ffmpeg、sharp 都是）。arm64 跑不了。
-6. **首次启动 40–70 秒**：`initdb` + 全量迁移 + 解压 Node 运行时。状态页会实时显示进度，不是卡死。
+5. **只有 amd64，且要求 `glibc ≥ 2.38`**：随包二进制是 `linux-x64`（PG、Valkey、Node、ffmpeg、sharp 都是），Valkey 9 那批还引用了 `GLIBC_2.38` 符号。Dopame 满足；arm64 与更老的发行版都跑不了。
+6. **首次启动耗时随 CPU 浮动**：原生虚拟化下 40–70 秒；QEMU TCG 软件模拟下实测 6–7 分钟，二次启动 4–5 分钟。状态页实时显示各服务进度，不是卡死。后端内部就绪等待上限设为 10 分钟。
 7. **Node 以压缩包随行**：`vendor/node/bin/node.gz`，首启解到 `<数据目录>/runtime/node`。这样做是因为单文件 118MB 超过托管平台 100MB 的单文件上限。解压后不再重复。
 8. **`heapMb: 1024`**：给 NestJS + PG 留够堆，沙箱上限 4GiB 内。机器内存很小时首次迁移可能偏慢，但不会失败。
 9. **地图瓦片不联网**：反向地理编码（城市/国家名）用随包 geodata 在本地算，地图底图仍需外网，离线时地图区域是空白。
+10. **必须以非 root 身份运行**：PostgreSQL 拒绝 root 启动。Dopame 上后端本来就是普通用户，正常安装碰不到；手工在 guest 里调试时要用 `setpriv --reuid 65534 --regid 65534 --clear-groups` 降权，并把 `HOME` 显式指到数据目录（Dopame 的 `/etc/passwd` 是只读软链，`useradd`/`su` 都不可用）。
+11. **启动日志里有几条无害噪声**：`Unable to open .../build-data/www/index.html, skipping SSR`（没有 SSR 入口文件）、`restic was not found on PATH`（未随包备份工具）、microservices 的相册邀请邮件任务报 `TypeError: flattenColorPalette is not a function`（`react-email` 与 `tailwindcss-mso` 的依赖解析问题）。没有 SMTP 时该任务本就不会发信，不影响任何核心功能。
 
 ## 许可
 

@@ -84,16 +84,14 @@ export function postgresSpec(port: number): ServiceSpec {
       'max_connections=40',
     ],
     cwd: paths.data,
+    // 依赖库由二进制自带 RPATH 解决（tools/patch-rpath.sh），不设 LD_LIBRARY_PATH
     env: {
-      LD_LIBRARY_PATH: join(paths.vendor, 'pg/usr/lib/x86_64-linux-gnu'),
       LD_PRELOAD: join(paths.vendor, 'pg/libpgpathshim.so'),
       PG_SHIM_ROOT: join(paths.vendor, 'pg'),
     },
     // 用随包的 pg_isready 走 socket 探测，比猜 sleep 可靠
     ready: async () => {
-      const proc = Bun.spawn([pgBin('pg_isready'), '-h', paths.sockets, '-p', String(port), '-q'], {
-        env: { LD_LIBRARY_PATH: join(paths.vendor, 'pg/usr/lib/x86_64-linux-gnu') },
-      });
+      const proc = Bun.spawn([pgBin('pg_isready'), '-h', paths.sockets, '-p', String(port), '-q']);
       return (await proc.exited) === 0;
     },
     readyTimeoutMs: 120_000,
@@ -132,6 +130,8 @@ export function immichSpec(port: number, env: Record<string, string>, nodeBinary
     cwd: join(paths.upstream, 'server'),
     env,
     ready: httpReady(port, '/api/server/ping'),
-    readyTimeoutMs: 180_000,
+    // 首次启动要把上游全部迁移跑完（真机首次实测约 4–5 分钟，DB 为空时最慢），
+    // 给足 10 分钟；之后的启动通常几十秒。
+    readyTimeoutMs: 600_000,
   };
 }

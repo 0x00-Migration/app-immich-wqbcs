@@ -4,7 +4,7 @@
  * 幂等：每步都可重复执行；只有 PG_VERSION 不存在时才 initdb。
  * 所有路径来自 paths.ts，所有连接走 unix socket。
  */
-import { existsSync, mkdirSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DatabaseConfig } from './config.ts';
 import { paths } from './paths.ts';
@@ -12,7 +12,8 @@ import { paths } from './paths.ts';
 const pgBin = (name: string): string => join(paths.vendor, 'pg/usr/lib/postgresql/14/bin', name);
 
 const pgEnv = (): Record<string, string> => ({
-  LD_LIBRARY_PATH: join(paths.vendor, 'pg/usr/lib/x86_64-linux-gnu'),
+  // 动态库依赖由二进制自带的 RPATH 解决（tools/patch-rpath.sh），这里不设 LD_LIBRARY_PATH：
+  // initdb 会 fork /bin/sh，污染性的环境变量会让系统 shell 加载到随包的 readline。
   LD_PRELOAD: join(paths.vendor, 'pg/libpgpathshim.so'),
   PG_SHIM_ROOT: join(paths.vendor, 'pg'),
 });
@@ -49,6 +50,39 @@ export function ensureDataDirs(): void {
   ]) {
     mkdirSync(dir, { recursive: true });
   }
+}
+
+/**
+ * 修好随包可执行位的文件：归档（tar/zip）与某些复制流程会丢 755，
+ * 一旦丢位，PG 起不来、ffmpeg 打不开、exiftool 直接 EACCES。
+ * 与其依赖打包流程正确，不如每次启动把这几处对齐成 0755——幂等且代价极低。
+ */
+export function ensureExecutables(): number {
+  const targets: string[] = [];
+  const addTree = (dir: string): void => {
+    if (!existsSync(dir)) return;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isFile()) targets.push(join(dir, entry.name));
+    }
+  };
+
+  addTree(join(paths.vendor, 'pg/usr/lib/postgresql/14/bin'));
+  addTree(join(paths.vendor, 'valkey/usr/local/bin'));
+  targets.push(
+    join(paths.vendor, 'ffmpeg/ffmpeg'),
+    join(paths.vendor, 'ffmpeg/ffprobe'),
+    join(paths.upstream, 'server/node_modules/exiftool-vendored.pl/bin/exiftool'),
+  );
+
+  let fixed = 0;
+  for (const file of targets) {
+    if (!existsSync(file)) continue;
+    const mode = statSync(file).mode & 0o777;
+    if ((mode & 0o100) !== 0) continue;
+    chmodSync(file, 0o755);
+    fixed += 1;
+  }
+  return fixed;
 }
 
 /** 首次启动才 initdb；已初始化则直接返回 false */
@@ -119,6 +153,8 @@ export async function ensureDatabase(db: DatabaseConfig): Promise<void> {
 
 export async function bootstrap(): Promise<void> {
   ensureDataDirs();
+  const fixed = ensureExecutables();
+  if (fixed > 0) console.log(`[immich] 已补回 ${fixed} 个文件的可执行位`);
   const fresh = await ensureCluster();
   console.log(`[immich] PG 集群${fresh ? '已初始化' : '已存在'}`);
 }

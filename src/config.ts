@@ -77,6 +77,8 @@ export function immichConfig(db: DatabaseConfig, cache: CacheConfig, port: numbe
       PATH: `${paths.ffmpegBin}:${process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin'}`,
       FFMPEG_PATH: `${paths.ffmpegBin}/ffmpeg`,
       FFPROBE_PATH: `${paths.ffmpegBin}/ffprobe`,
+      // Node 与原生模块（sharp/argon2）同样需要随包的系统级库
+      LD_LIBRARY_PATH: paths.syslibs,
       // 前端由后端反代，不需要 Immich 自带的 CORS 放宽
       IMMICH_TRUSTED_PROXIES: '127.0.0.1',
     },
