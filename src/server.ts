@@ -4,6 +4,7 @@
  * 平台约束：后端只对外暴露一个 HTTP 入口，页面用同源 fetch('/api/...')；
  * 内部服务一律走 AF_UNIX socket 或 127.0.0.1 上的随机端口。
  */
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { bootstrap, ensureDatabase } from './bootstrap.ts';
 import { cacheConfig, databaseConfig, immichConfig } from './config.ts';
@@ -19,6 +20,25 @@ const boot = {
 };
 
 const webRoot = join(paths.upstream, 'web/build');
+
+/**
+ * 找页面动作脚本的真实位置。
+ *
+ * 开发态是 `src/page/actions.js`；`acdev build` 按 `backend.files` 的原相对路径放进
+ * `backend/` 时是 `backend/src/page/actions.js`。两种都可能，还有一层"打散目录"的极端情况，
+ * 所以按候选顺序找第一个存在的，找不到就如实报缺——不猜、不静默降级成空脚本。
+ */
+function actionScriptPath(): string | null {
+  const candidates = [
+    join(import.meta.dir, 'page/actions.js'),
+    join(import.meta.dir, 'src/page/actions.js'),
+    join(paths.data, '../../src/page/actions.js'),
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
 
 /** 注入到首页的页面动作脚本：让总管能在应用内直接读写图库 */
 const ACTION_SCRIPT = '<script type="module" src="/__dopame/actions.js"></script>';
@@ -78,8 +98,9 @@ async function serveStatic(request: Request): Promise<Response> {
 
   // 页面动作脚本：由本层提供，与上游产物分开，升级上游不会被覆盖
   if (rel === '/__dopame/actions.js') {
-    const script = Bun.file(join(import.meta.dir, 'page/actions.js'));
-    if (await script.exists()) {
+    const found = actionScriptPath();
+    const script = found ? Bun.file(found) : null;
+    if (script && (await script.exists())) {
       return new Response(script, {
         headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' },
       });
@@ -118,11 +139,12 @@ async function serveStatic(request: Request): Promise<Response> {
  * 否则总管调用会落到 no_handler。这里只做核对与日志，不改变脚本内容。
  */
 async function checkActions(): Promise<void> {
-  const script = Bun.file(join(import.meta.dir, 'page/actions.js'));
-  if (!(await script.exists())) {
+  const found = actionScriptPath();
+  if (!found) {
     console.warn('[immich] 页面动作脚本缺失：page/actions.js');
     return;
   }
+  const script = Bun.file(found);
   const text = await script.text();
   const missing = ACTION_NAMES.filter((name) => !text.includes(name));
   if (missing.length > 0) {
