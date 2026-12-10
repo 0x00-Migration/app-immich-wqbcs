@@ -1,0 +1,3 @@
+warning: app immich: its backend is 862 MB; is backend.files carrying only what it uses?
+note: app "immich": on a Dopame desktop its backend and the services it starts get 4 GiB of memory, the most there is (heapMb 1024; above 1024 it only raises each window's JS heap)
+acdev: built app immich into .acde (2114.3 s)

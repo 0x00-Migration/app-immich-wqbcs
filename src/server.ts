@@ -32,7 +32,7 @@ function actionScriptPath(): string | null {
   const candidates = [
     join(import.meta.dir, 'page/actions.js'),
     join(import.meta.dir, 'src/page/actions.js'),
-    join(paths.data, '../../src/page/actions.js'),
+    join(import.meta.dir, '..', 'src/page/actions.js'),
   ];
   for (const candidate of candidates) {
     if (existsSync(candidate)) return candidate;

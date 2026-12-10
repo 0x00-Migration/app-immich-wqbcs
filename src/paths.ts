@@ -4,10 +4,19 @@
  * Dopame 上后端的工作目录就是应用数据目录，持久数据一律落在 cwd 下；
  * 随包二进制与上游构建产物位于 bundle 内（import.meta.dir 的上一级）。
  */
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** bundle 根：构建后为 backend/，源码态为项目根 */
-const bundleRoot = join(import.meta.dir, '..');
+/**
+ * bundle 根：源码态是项目根（`src/` 的上一级），构建后是 `backend/`（`server.js` 旁边）。
+ *
+ * 这两种布局里 `vendor/` 的位置不一样：源码态在 `<根>/vendor`，构建后在 `<backend>/vendor`。
+ * 所以不能想当然地写 `import.meta.dir/..`——构建产物里那样会指到 `backend/` 的上一级，
+ * 随包二进制全部找不到。这里按"哪一层真的有 vendor/"来判断，避免只在开发态能跑。
+ */
+const bundleRoot =
+  [import.meta.dir, join(import.meta.dir, '..')].find((candidate) => existsSync(join(candidate, 'vendor'))) ??
+  join(import.meta.dir, '..');
 
 /** 运行期数据根：Dopame 上即应用数据目录 */
 const dataRoot = process.cwd();
