@@ -127,16 +127,20 @@ BASE=http://127.0.0.1:18080 FFMPEG=vendor/ffmpeg/ffmpeg bun scripts/smoke.ts
 | 代码规范 | Windows | `bun run lint` | 20 个文件，0 error（仅 biome 的 schema 版本提示） |
 | 动作声明与实现一致 | Windows | `bun run actions:check` | 「5 个动作，声明与实现一致」 |
 | 组合门禁 | Windows | `bun run verify` | 全绿（biome + tsc + acdev check + actions:check） |
-| **四条核心功能端到端** | **Dopame 26.11 真机** | `BASE=http://127.0.0.1:2283 bun scripts/smoke.ts` | **7/7 通过** |
-| 干净目录首装 | Dopame 真机 | 删除数据目录后启动 | 从零 `initdb` → 全量迁移 → 就绪，`ping` 200 |
-| 二次启动数据留存 | Dopame 真机 | 杀进程后同一数据目录重启 | 日志 `PG 集群已存在`，账号、原图、缩略图都在，`smoke.ts` 可重复跑到 7/7 |
+| **四条核心功能端到端** | **Dopame 26.11 真机** | `BASE=http://127.0.0.1:2293 bun scripts/smoke.ts` | **7/7 通过** |
+| 干净目录首装 | Dopame 真机 | 空目录启动 + 全流程冒烟 | 从零 `initdb` → 全量迁移 → 就绪，`ping` 200，**冒烟 7/7 通过** |
+| 二次启动数据留存 | Dopame 真机 | 杀进程后同一数据目录重启 | 日志 `PG 集群已存在`，账号、原图、缩略图都在，**冒烟再次 7/7**，时间线累计到 4 项 |
+| 缺失静态资源返回 404 | Windows | 请求不存在的 `/assets/x.js` | 返回 404，不再把 `index.html` 当 JS 返回 |
 
 真机实测数据（Dopame `BUILD_ID=26.11.20261121.2786a2a`，内核 `7.3.6 #1-NixOS SMP PREEMPT_RT`，QEMU TCG 软件模拟、无硬件虚拟化）：
 
-- 首装（空数据目录）：`initdb` + 61 个迁移 + 解出 Node 运行时，到 `/api/server/ping` 返回 200 约 6–7 分钟
-- 二次启动（已有数据）：约 4–5 分钟，其中绝大部分是 NestJS 装配与迁移校验
-- `smoke.ts` 7 步耗时：`0.2s / 1.2s / 5.9s / 7.3s / 128s / 1.6s / 4.6s`（第 5 步含等待缩略图生成）
+- 首装（空数据目录）：`initdb` + 61 个迁移 + 解出 Node 运行时，到 `/api/server/ping` 返回 200 约 3–7 分钟
+- 二次启动（已有数据）：约 2–5 分钟，其中绝大部分是 NestJS 装配与迁移校验
+- 干净首装后的 `smoke.ts` 7 步耗时：`0.6s / 5.2s / 1.8s / 5.4s / 257s / 0.8s / 6.7s`（第 5 步在等缩略图，原因见下）
+- 二次启动后的 `smoke.ts` 7 步耗时：`0.3s / 3.1s / 0.8s / 7.4s / 10.6s / 0.7s / 2.4s`
 - 身份：以 UID 65534 的普通用户运行（PG 拒绝 root 启动，与真实安装一致）
+
+空库第一次启动时，Immich 的 microservices 会先把 22.9 万条 geodata 导入数据库（日志 `Successfully imported 229324 geodata records`）。在 QEMU TCG 软件模拟下这一步要 140 秒以上，期间缩略图任务排在后面不动，所以首装后的第一次缩略图会明显变慢——这是上游首次初始化的固有行为，不是适配层的问题，二次启动不再导入。`scripts/smoke.ts` 为此先等任务队列空闲再上传，并把缩略图等待放宽到 300 秒，避免把"机器慢"误判成"功能坏了"。
 
 Windows 主机只用来编辑仓库与跑静态门禁：`initdb` 与 Unix domain socket 依赖 POSIX 语义，且包内二进制是 `linux-x64`。`acdev build` 在 Windows 上会因为符号链接与文件数量长时间挂住，真机构建与运行都以 Dopame guest 为准。
 
