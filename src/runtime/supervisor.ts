@@ -7,9 +7,21 @@
  * - 任何服务起不来都要能在页面上说明，不能静默白屏：状态机暴露给 HTTP 层。
  */
 import { type ChildProcess, spawn } from 'node:child_process';
-import { createWriteStream, mkdirSync } from 'node:fs';
+import { createWriteStream, mkdirSync, renameSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { paths } from '../paths.ts';
+
+/** 单个日志文件的上限：超过就滚成 `.1`（只留一份旧的），避免长跑把磁盘写满 */
+const LOG_MAX_BYTES = 16 * 1024 * 1024;
+
+function rotateLog(file: string): void {
+  try {
+    if (statSync(file).size < LOG_MAX_BYTES) return;
+    renameSync(file, `${file}.1`);
+  } catch {
+    // 文件不存在或没有权限：都不影响启动，交给 createWriteStream 去决定
+  }
+}
 
 export type ServiceState = 'idle' | 'starting' | 'ready' | 'restarting' | 'failed' | 'stopped';
 
@@ -139,6 +151,7 @@ export class Supervisor {
   async #spawnAndWait(svc: ServiceRuntime): Promise<void> {
     svc.state = 'starting';
     const logFile = join(paths.logs, `${svc.spec.name}.log`);
+    rotateLog(logFile);
     const out = createWriteStream(logFile, { flags: 'a' });
 
     const child = spawn(svc.spec.command, [...svc.spec.args], {

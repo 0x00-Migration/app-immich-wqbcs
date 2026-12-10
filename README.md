@@ -29,9 +29,9 @@
 | `src/config.ts` | 三个服务的连接方式：PG 走 AF_UNIX、Valkey 走 127.0.0.1 随机端口、Immich 绑 127.0.0.1 |
 | `src/bootstrap.ts` | 首启引导：建目录、`initdb`、建角色/库、装 `vector` + `vchord` 扩展 |
 | `src/runtime/programs.ts` | 每个服务的启动参数与就绪判据（`pg_isready` / 真实 `PING` / `/api/server/ping`） |
-| `src/runtime/supervisor.ts` | 进程编排：就绪轮询、指数退避重启、`SIGTERM → SIGKILL` 优雅关停、每服务独立日志 |
+| `src/runtime/supervisor.ts` | 进程编排：就绪轮询、指数退避重启、`SIGTERM → SIGKILL` 优雅关停、每服务独立日志（单个日志超过 16MB 自动滚成 `.1`，长跑不会写满磁盘） |
 | `src/runtime/node-runtime.ts` | 首启把 `vendor/node/bin/node.gz` 解到数据目录（单文件上限所致，见"已知问题"） |
-| `src/server.ts` | 唯一对外入口：同源反代 `/api/*`、托管前端产物、未就绪时输出状态页 |
+| `src/server.ts` | 唯一对外入口：同源反代 `/api/*`、托管前端产物、未就绪时输出状态页；对 Immich 无条件引用的 `/custom.css`、`/custom.js` 给空实现，避免页面里两条 404 |
 | `src/page/actions.js` | 页面侧动作实现（总管可调用的 5 个函数） |
 | `src/page/action-names.ts` | 5 个动作名的唯一真源，供启动自检与 `actions:check` 共用 |
 | `native/pgpathshim.c` | `LD_PRELOAD` 路径垫片：把 PG 写死的 `/usr/share/postgresql`、`/usr/lib/postgresql/14` 重写到包内路径，免 root、免 mount、免 ptrace |
@@ -140,6 +140,8 @@ BASE=http://127.0.0.1:18080 FFMPEG=vendor/ffmpeg/ffmpeg bun scripts/smoke.ts
 | **真产物二次启动（数据留存）** | **Dopame 26.11 真机** | 同一数据目录再起一次 | 日志 `PG 集群已存在` + `已清理残留的 postmaster.pid`，就绪 230s，时间线仍是 4 项，**冒烟 9/9** |
 | **运行中把 PostgreSQL 打成 SIGKILL** | **Dopame 26.11 真机** | `pkill -9 -x postgres` | 1 秒内自动重启并做完 crash recovery（`redo done`→`ready to accept connections`），`/api/server/ping` 全程 200；随后 **冒烟 9/9**，时间线 6 项，数据无丢失 |
 | **平台 socket 目录契约** | **Dopame 26.11 真机** | `ACDE_APP_SOCKETS=<深层目录>` 启动，检查 socket 落点 | PG 的 `.s.PGSQL.<port>` 只出现在平台给的目录里，`<数据目录>/sockets` 为空，不往 TCP 上开；冒烟 **9/9** |
+| **最终产物 · 干净首次安装** | **Dopame 26.11 真机** | 用当前 commit 重新 `acdev build`，产物原样搬到空机器的空目录启动 | 就绪 180s，**10/10 全绿**（四条核心功能 + 动作回归 + 67 个前端资源） |
+| **最终产物 · 完全退出再打开（清单第二遍）** | **Dopame 26.11 真机** | 优雅停掉进程、同一数据目录再起，再跑一遍完整清单 | 日志 `PG 集群已存在` + 清掉残留锁；账号、原图、缩略图、相册全在，时间线从 2 项累加到 4 项，**10/10 全绿** |
 
 真机实测数据（Dopame `BUILD_ID=26.11.20261121.2786a2a`，内核 `7.3.6 #1-NixOS SMP PREEMPT_RT`，QEMU TCG 软件模拟、无硬件虚拟化）：
 
