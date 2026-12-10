@@ -31,7 +31,7 @@
 | `src/runtime/programs.ts` | 每个服务的启动参数与就绪判据（`pg_isready` / 真实 `PING` / `/api/server/ping`） |
 | `src/runtime/supervisor.ts` | 进程编排：就绪轮询、指数退避重启、`SIGTERM → SIGKILL` 优雅关停、每服务独立日志（单个日志超过 16MB 自动滚成 `.1`，长跑不会写满磁盘） |
 | `src/runtime/node-runtime.ts` | 首启把 `vendor/node/bin/node.gz` 解到数据目录（单文件上限所致，见"已知问题"） |
-| `src/server.ts` | 唯一对外入口：同源反代 `/api/*`、托管前端产物、未就绪时输出状态页；对 Immich 无条件引用的 `/custom.css`、`/custom.js` 给空实现，避免页面里两条 404 |
+| `src/server.ts` | 唯一对外入口：同源反代 `/api/*`、把带 `Upgrade` 的请求透传成 WebSocket、托管前端产物、未就绪时输出状态页；对 Immich 无条件引用的 `/custom.css`、`/custom.js` 给空实现，避免页面里两条 404 |
 | `src/page/actions.js` | 页面侧动作实现（总管可调用的 5 个函数） |
 | `src/page/action-names.ts` | 5 个动作名的唯一真源，供启动自检与 `actions:check` 共用 |
 | `native/pgpathshim.c` | `LD_PRELOAD` 路径垫片：把 PG 写死的 `/usr/share/postgresql`、`/usr/lib/postgresql/14` 重写到包内路径，免 root、免 mount、免 ptrace |
@@ -114,7 +114,7 @@ runtime/   解出来的 Node 可执行文件
 BASE=http://127.0.0.1:18080 FFMPEG=vendor/ffmpeg/ffmpeg bun scripts/smoke.ts
 ```
 
-脚本会用随包 ffmpeg 现场生成一张 JPEG 和一段 2 秒 H.264/AAC MP4，上传、等缩略图、验 EXIF、建相册、换被分享者身份读相册，最后再打一遍总管动作依赖的接口、核对动作脚本注入，并把首页引用的每个 JS/CSS/字体真取一遍；全部基于真实 HTTP 响应判定，**10 个检查项全绿才算通过**（`0` 服务存活、`1–6` 四条核心功能、`7–8` 总管动作回归、`9` 前端资源自检）。
+脚本会用随包 ffmpeg 现场生成一张 JPEG 和一段 2 秒 H.264/AAC MP4，上传、等缩略图、验 EXIF、建相册、换被分享者身份读相册，最后再打一遍总管动作依赖的接口、核对动作脚本注入、把首页引用的每个 JS/CSS/字体真取一遍，并真正握一次 WebSocket；全部基于真实响应判定，**11 个检查项全绿才算通过**（`0` 服务存活、`1–6` 四条核心功能、`7–8` 总管动作回归、`9` 前端资源自检、`10` 实时通道连通）。
 
 ## 验证记录
 
@@ -140,6 +140,7 @@ BASE=http://127.0.0.1:18080 FFMPEG=vendor/ffmpeg/ffmpeg bun scripts/smoke.ts
 | **真产物二次启动（数据留存）** | **Dopame 26.11 真机** | 同一数据目录再起一次 | 日志 `PG 集群已存在` + `已清理残留的 postmaster.pid`，就绪 230s，时间线仍是 4 项，**冒烟 9/9** |
 | **运行中把 PostgreSQL 打成 SIGKILL** | **Dopame 26.11 真机** | `pkill -9 -x postgres` | 1 秒内自动重启并做完 crash recovery（`redo done`→`ready to accept connections`），`/api/server/ping` 全程 200；随后 **冒烟 9/9**，时间线 6 项，数据无丢失 |
 | **平台 socket 目录契约** | **Dopame 26.11 真机** | `ACDE_APP_SOCKETS=<深层目录>` 启动，检查 socket 落点 | PG 的 `.s.PGSQL.<port>` 只出现在平台给的目录里，`<数据目录>/sockets` 为空，不往 TCP 上开；冒烟 **9/9** |
+| **实时通道（WebSocket）连通** | **Dopame 26.11 真机** | `smoke.ts` 第 10 步：真连 `ws://<入口>/api/socket.io/?EIO=4&transport=websocket` | 反代把带 `Upgrade: websocket` 的 `/api/*` 请求透传给 Immich 内部端口（带 Cookie、双向搬帧、未连上时排队），收到 engine.io 首帧 `0{"sid":…}`，页面不再显示"连接断开" |
 | **最终产物 · 干净首次安装** | **Dopame 26.11 真机** | 用当前 commit 重新 `acdev build`，产物原样搬到空机器的空目录启动 | 就绪 180s，**10/10 全绿**（四条核心功能 + 动作回归 + 67 个前端资源） |
 | **最终产物 · 完全退出再打开（清单第二遍）** | **Dopame 26.11 真机** | 优雅停掉进程、同一数据目录再起，再跑一遍完整清单 | 日志 `PG 集群已存在` + 清掉残留锁；账号、原图、缩略图、相册全在，时间线从 2 项累加到 4 项，**10/10 全绿** |
 

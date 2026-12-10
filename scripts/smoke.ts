@@ -430,6 +430,29 @@ const steps: { name: string; run: () => Promise<string> }[] = [
       return `${refs.length} 个首页资源全部 200、MIME 正确，无外网引用`;
     },
   },
+  {
+    name: '10 实时通道（WebSocket）能连上',
+    run: async () => {
+      // Immich 前端用 socket.io（路径 /api/socket.io）收任务进度。反代不支持 Upgrade 的话
+      // 页面能开，但会一直显示"连接断开"，缩略图处理完也不会自己冒出来。
+      const wsUrl = `${BASE.replace(/^http/, 'ws')}/api/socket.io/?EIO=4&transport=websocket`;
+      const socket = new WebSocket(wsUrl);
+      const first = await new Promise<string>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('10 秒内没有收到 socket.io 握手帧')), 10_000);
+        socket.addEventListener('message', (event: MessageEvent) => {
+          clearTimeout(timer);
+          resolve(typeof event.data === 'string' ? event.data : '[binary]');
+        });
+        socket.addEventListener('error', () => {
+          clearTimeout(timer);
+          reject(new Error('WebSocket 连接失败'));
+        });
+      });
+      socket.close();
+      assert(first.startsWith('0'), `socket.io 握手帧不对：${first.slice(0, 40)}`);
+      return `握手成功（${first.slice(0, 24)}…）`;
+    },
+  },
 ];
 
 let failed = 0;

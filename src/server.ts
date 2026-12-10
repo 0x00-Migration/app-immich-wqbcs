@@ -6,6 +6,7 @@
  */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import type { ServerWebSocket } from 'bun';
 import { bootstrap, ensureDatabase } from './bootstrap.ts';
 import { cacheConfig, databaseConfig, immichConfig } from './config.ts';
 import { ACTION_NAMES } from './page/action-names.ts';
@@ -167,6 +168,61 @@ async function checkActions(): Promise<void> {
   console.log(`[immich] 页面动作已就绪：${ACTION_NAMES.length} 个（${ACTION_NAMES.join(', ')}）`);
 }
 
+/**
+ * WebSocket 透传：Immich 的前端用 `/api/socket`（socket.io）推任务进度与在线状态。
+ * 只做 HTTP 反代的话页面能开，但会一直显示"连接断开"、缩略图处理完也不会自己冒出来，
+ * 所以这里把升级请求接住，再连到内部 Immich 端口，双向搬字节。
+ */
+interface SocketData {
+  readonly path: string;
+  readonly cookie: string | null;
+  upstream: WebSocket | null;
+  queued: (string | Uint8Array)[];
+}
+
+function websocketHandlers(immichPort: number) {
+  return {
+    open(ws: ServerWebSocket<SocketData>): void {
+      const url = `ws://127.0.0.1:${immichPort}${ws.data.path}`;
+      const headers: Record<string, string> = {};
+      if (ws.data.cookie) headers.cookie = ws.data.cookie;
+      const upstream = new WebSocket(url, { headers } as never);
+      ws.data.upstream = upstream;
+
+      upstream.addEventListener('open', () => {
+        for (const message of ws.data.queued.splice(0)) upstream.send(message as never);
+      });
+      upstream.addEventListener('message', (event: MessageEvent) => {
+        const data = typeof event.data === 'string' ? event.data : new Uint8Array(event.data as ArrayBuffer);
+        ws.send(data as never);
+      });
+      upstream.addEventListener('close', () => {
+        try {
+          ws.close();
+        } catch {
+          // 已经关了
+        }
+      });
+      upstream.addEventListener('error', () => {
+        try {
+          ws.close();
+        } catch {
+          // 已经关了
+        }
+      });
+    },
+    message(ws: ServerWebSocket<SocketData>, message: string | Uint8Array): void {
+      const upstream = ws.data.upstream;
+      if (upstream && upstream.readyState === WebSocket.OPEN) upstream.send(message as never);
+      else ws.data.queued.push(message);
+    },
+    close(ws: ServerWebSocket<SocketData>): void {
+      ws.data.upstream?.close();
+      ws.data.upstream = null;
+    },
+  };
+}
+
 async function main(): Promise<void> {
   await checkActions();
 
@@ -189,8 +245,24 @@ async function main(): Promise<void> {
     // 本地联调可固定端口；平台上交给运行时分配（0 = 内核选）
     port: Number(process.env.APP_PORT ?? 0),
     idleTimeout: 120,
-    fetch: async (request) => {
-      const { pathname } = new URL(request.url);
+    websocket: websocketHandlers(immichPort),
+    fetch: async (request, srv) => {
+      const url = new URL(request.url);
+      const { pathname } = url;
+      // Immich 的实时通道（socket.io，路径 /api/socket.io）与普通接口共用 /api 前缀，
+      // 区别只在 Upgrade 头：升级请求要交给 websocket 处理器，否则连接会被 400 掉。
+      if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
+        if (!pathname.startsWith('/api/')) return new Response('not found', { status: 404 });
+        if (boot.phase !== 'ready') return statusPage(started);
+        const data: SocketData = {
+          path: `${pathname}${url.search}`,
+          cookie: request.headers.get('cookie'),
+          upstream: null,
+          queued: [],
+        };
+        if (srv.upgrade(request, { data })) return undefined;
+        return new Response('websocket upgrade failed', { status: 400 });
+      }
       if (pathname.startsWith('/api/')) {
         if (boot.phase !== 'ready') return statusPage(started);
         return proxy(request, immichPort);
