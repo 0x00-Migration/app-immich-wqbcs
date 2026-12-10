@@ -143,6 +143,8 @@ BASE=http://127.0.0.1:18080 FFMPEG=vendor/ffmpeg/ffmpeg bun scripts/smoke.ts
 | **实时通道（WebSocket）连通** | **Dopame 26.11 真机** | `smoke.ts` 第 10 步：真连 `ws://<入口>/api/socket.io/?EIO=4&transport=websocket` | 反代把带 `Upgrade: websocket` 的 `/api/*` 请求透传给 Immich 内部端口（带 Cookie、双向搬帧、未连上时排队），收到 engine.io 首帧 `0{"sid":…}`，页面不再显示"连接断开" |
 | **最终产物 · 干净首次安装** | **Dopame 26.11 真机** | 用当前 commit 重新 `acdev build`，产物原样搬到空机器的空目录启动 | 就绪 180s，**10/10 全绿**（四条核心功能 + 动作回归 + 67 个前端资源） |
 | **最终产物 · 完全退出再打开（清单第二遍）** | **Dopame 26.11 真机** | 优雅停掉进程、同一数据目录再起，再跑一遍完整清单 | 日志 `PG 集群已存在` + 清掉残留锁；账号、原图、缩略图、相册全在，时间线从 2 项累加到 4 项，**10/10 全绿** |
+| **最终产物 · 二次启动 + 实时通道** | **Dopame 26.11 真机** | 同一数据目录再起（`d1eea85` 构建的产物），跑十一项 | **11/11 全绿**，含 socket.io 握手、67 个前端资源、四条核心功能 |
+| **随包 exiftool 可执行位** | **Dopame 26.11 真机** | 用 `0666` 的 exiftool 跑上传 | 复现出缩略图任务 `EACCES` 无限重试（页面像卡死）；补 exec 位后**同一条冒烟 11/11**。启动时的 `ensureExecutables()` 已覆盖 `node_modules/exiftool-vendored.pl/bin` 整棵目录，改不动时打一条可照抄的 chmod 提示 |
 
 真机实测数据（Dopame `BUILD_ID=26.11.20261121.2786a2a`，内核 `7.3.6 #1-NixOS SMP PREEMPT_RT`，QEMU TCG 软件模拟、无硬件虚拟化）：
 
@@ -207,7 +209,7 @@ Windows 主机只用来编辑仓库与跑静态门禁：`initdb` 与 Unix domain
 
 ## 已知问题
 
-- **`acdev build` 在 Windows 上产出的 `backend/` 里，随包二进制的权限位是 `0666`（没有可执行位）**，因为 Windows 文件系统不保留 Unix 执行位。在 Linux 上构建（含仓库自带的 CI）会保留 755。应用启动时会自动把缺位补成 755；如果安装目录归 root 所有、当前用户改不了权限，会打印一条明确的 `chmod` 提示继续启动，而不是直接崩掉——但**部署时请确保二进制带可执行位**（或安装后用安装用户执行一次 `chmod -R a+rX` 并把 `backend/vendor` 下的可执行文件置为 755）。
+- **`acdev build` 在 Windows 上产出的 `backend/` 里，随包二进制的权限位是 `0666`（没有可执行位）**，因为 Windows 文件系统不保留 Unix 执行位。在 Linux 上构建（含仓库自带的 CI）会保留 755。应用启动时会自动把缺位补成 755（覆盖 PG、Valkey、ffmpeg 以及 `node_modules/exiftool-vendored.pl/bin` 整个目录）；如果安装目录归 root 所有、当前用户改不了权限，会打印一条明确的 `chmod` 提示继续启动，而不是直接崩掉——但**部署时请确保二进制带可执行位**（或安装后用安装用户执行一次 `chmod -R a+rX` 并把 `backend/vendor`、`backend/upstream/server/node_modules/exiftool-vendored.pl/bin` 下的可执行文件置为 755）。这个坑不是假设：用 0666 的 exiftool 真跑过一次，缩略图任务 `EACCES` 无限重试、页面看着像卡死。
 - 慢机器（QEMU TCG、负载 3 以上）首启可能到 6–15 分钟，其中大部分时间在 PG 迁移与 geodata 导入；缩略图生成在同等负载下单张可能到 2–3 分钟，冒烟脚本的轮询预算按此设的，不是卡死。
 
 诚实列出，避免验收时踩坑：

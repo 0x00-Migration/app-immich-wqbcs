@@ -78,6 +78,11 @@ export function ensureExecutables(): number {
 
   addTree(join(paths.vendor, 'pg/usr/lib/postgresql/14/bin'));
   addTree(join(paths.vendor, 'valkey/usr/local/bin'));
+  addTree(join(paths.vendor, 'ffmpeg'));
+  // upstream 的 node_modules 里也躺着要 exec 的东西（exiftool 的 perl 脚本），
+  // 少一个可执行位，缩略图任务就会一直 EACCES 重试，页面看着像卡住。
+  addTree(join(paths.upstream, 'server/node_modules/exiftool-vendored.pl/bin'));
+  addTree(join(paths.upstream, 'server/node_modules/exiftool-vendored/bin'));
   targets.push(
     join(paths.vendor, 'ffmpeg/ffmpeg'),
     join(paths.vendor, 'ffmpeg/ffprobe'),
@@ -100,8 +105,9 @@ export function ensureExecutables(): number {
   }
   if (blocked.length > 0) {
     console.warn(
-      `[immich] ${blocked.length} 个随包二进制没有可执行位，且当前用户无权修改（bundle 只读）。` +
-        `请用安装用户执行一次 chmod -R a+rX,--chmod 755 <安装目录>/backend/vendor；首个受影响文件：${blocked[0]}`,
+      `[immich] ${blocked.length} 个随包二进制没有可执行位，且当前用户无权修改（安装目录只读或属主不是运行用户）。` +
+        `请用安装用户执行一次：chmod -R a+rX <安装目录>/backend，并 chmod -R a+x <安装目录>/backend/vendor ` +
+        `<安装目录>/backend/upstream/server/node_modules/exiftool-vendored.pl/bin；首个受影响文件：${blocked[0]}`,
     );
   }
   return fixed;
