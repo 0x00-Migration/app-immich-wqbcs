@@ -138,12 +138,14 @@ BASE=http://127.0.0.1:18080 FFMPEG=vendor/ffmpeg/ffmpeg bun scripts/smoke.ts
 
 - 首装（空数据目录）：`initdb` + 61 个迁移 + 解出 Node 运行时，到 `/api/server/ping` 返回 200 约 3–7 分钟
 - 二次启动（已有数据）：约 2–5 分钟，其中绝大部分是 NestJS 装配与迁移校验
-- 干净首装后的 `smoke.ts` 9 步耗时：`0.6s / 5.2s / 1.8s / 5.4s / 257s / 0.8s / 6.7s / — / —`（第 5 步在等缩略图，原因见下；后两步是后补的动作回归，首装那轮还没有）
+- 干净首装后的 `smoke.ts` 9 步耗时：`0.6s / 6.7s / 3.6s / 9.3s / 291s / 4.8s / 6.9s / 2.3s / 0.3s`（第 5 步在等缩略图，原因见下）
 - 二次启动后的 `smoke.ts` 9 步耗时：`0.3s / 3.1s / 0.8s / 7.4s / 10.6s / 0.7s / 2.4s / — / —`
 - 热态（数据齐、队列空闲）9 步耗时：`0.1s / 0.7s / 0.6s / 4.0s / 6.3s / 0.5s / 1.2s / 0.8s / 0.03s`
 - 身份：以 UID 65534 的普通用户运行（PG 拒绝 root 启动，与真实安装一致）
 
-空库第一次启动时，Immich 的 microservices 会先把 22.9 万条 geodata 导入数据库（日志 `Successfully imported 229324 geodata records`）。在 QEMU TCG 软件模拟下这一步要 140 秒以上，期间缩略图任务排在后面不动，所以首装后的第一次缩略图会明显变慢——这是上游首次初始化的固有行为，不是适配层的问题，二次启动不再导入。`scripts/smoke.ts` 为此先等任务队列空闲再上传，并把缩略图等待放宽到 300 秒，避免把"机器慢"误判成"功能坏了"。
+空库第一次启动时，Immich 的 microservices 会先把 22.9 万条 geodata 导入数据库（日志 `Successfully imported 229324 geodata records`）。在 QEMU TCG 软件模拟下这一步要 140 秒到十几分钟（取决于机器当时多忙），期间缩略图任务排在后面不动，所以首装后的第一次缩略图会明显变慢——这是上游首次初始化的固有行为，不是适配层的问题，二次启动不再导入。`scripts/smoke.ts` 为此先等任务队列空闲再上传，并把缩略图等待放宽到 900 秒、EXIF 等待放宽到 300 秒，避免把"机器慢"误判成"功能坏了"；真机上"有没有功能"和"机器快不快"必须是两个结论。
+
+对应地，`immich-server` 的就绪判定从 10 分钟放宽到 30 分钟（`src/runtime/programs.ts`），等待期间每 30 秒在日志里打一次心跳，状态页每 5 秒自动刷新，慢机器上看到的是"还在初始化"，而不是一个莫名的失败页。上一次进程被强杀留下的 `postmaster.pid` 会在启动时按"PID 是否真的属于本数据目录"判定并清掉（`clearStalePgLock()`），否则 PG 会以 `lock file "postmaster.pid" already exists` 直接退出，看起来像应用坏了。
 
 Windows 主机只用来编辑仓库与跑静态门禁：`initdb` 与 Unix domain socket 依赖 POSIX 语义，且包内二进制是 `linux-x64`。`acdev build` 在 Windows 上会因为符号链接与文件数量长时间挂住，真机构建与运行都以 Dopame guest 为准。
 
@@ -161,6 +163,8 @@ Windows 主机只用来编辑仓库与跑静态门禁：`initdb` 与 Unix domain
    验证：`bun run actions:check` 双向校验声明与实现；`scripts/smoke.ts` 第 8 步真打动作依赖的四个接口，第 9 步核对首页注入了动作脚本且五个名字齐备。
 4. **页面动作注入而不改上游产物**：动作脚本由后端在返回 `index.html` 时注入、独立路径 `/__dopame/actions.js` 提供，上游 `web/build` 保持原样，升级 Immich 不会被覆盖。
    验证：`curl -s http://<host>/ | grep __dopame` 能看到注入的 `<script>`；`/__dopame/actions.js` 返回 200。
+5. **扛得住"上次是被硬杀的"**：启动时清掉残留的 `postmaster.pid`（按 PID 是否真属于本数据目录判定，不误杀活着的实例）；首启就绪预算 30 分钟、每 30 秒打心跳、状态页每 5 秒自动刷新，慢机器上不会把"还在跑迁移"误判成"起不来"。
+   验证：`kill -9` 掉 PG 与后端后直接再启动，日志出现「已清理残留的 postmaster.pid」，随后正常就绪（真机实测）。
 
 ## Manager AI
 
