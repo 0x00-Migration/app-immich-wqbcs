@@ -25,6 +25,33 @@ const api = async (path, init = {}) => {
 
 const fail = (code, message) => ({ error: { code, message } });
 
+/**
+ * 从 URL 里猜一个安全可用的文件名。
+ *
+ * 直接取最后一段路径要防三件事：百分号编码坏掉会抛异常、结尾是斜杠会拿到空串、
+ * 查询串会混进文件名。猜不出来就按内容给个兜底名字，保证上传一定带得上名字。
+ */
+const guessFileName = (rawUrl, contentType) => {
+  let path = '';
+  try {
+    path = new URL(String(rawUrl)).pathname;
+  } catch {
+    path = String(rawUrl).split('?')[0];
+  }
+  const last = path.split('/').filter(Boolean).pop() ?? '';
+  let name = last;
+  try {
+    name = decodeURIComponent(last);
+  } catch {
+    name = last;
+  }
+  name = name.replace(/[\\/:*?"<>|]+/g, '_').trim();
+  if (name && name !== '.' && name !== '..') return name;
+  if (String(contentType ?? '').startsWith('video/')) return 'upload.mp4';
+  if (String(contentType ?? '').startsWith('image/')) return 'upload.jpg';
+  return 'upload.bin';
+};
+
 /** 统一包装：把异常翻译成平台认识的错误结构 */
 const wrap = (handler) => async (args, call) => {
   try {
@@ -136,8 +163,14 @@ const definitions = {
       let albumId = args.albumId ? String(args.albumId) : '';
       if (!albumId) {
         const albums = await api('/albums');
-        const match = albums.find((a) => a.albumName === args.albumName) ?? albums[0];
-        if (!match) throw Object.assign(new Error('没有找到相册'), { status: 404 });
+        const wanted = args.albumName ? String(args.albumName) : '';
+        // 指名了相册却找不到时必须报错：退回"随便挑一个"会把别人的照片分享错对象
+        const match = wanted ? albums.find((a) => a.albumName === wanted) : (albums[0] ?? null);
+        if (!match) {
+          throw Object.assign(new Error(wanted ? `没有名为「${wanted}」的相册` : '当前账号还没有相册'), {
+            status: 404,
+          });
+        }
         albumId = match.id;
       }
       const users = await api('/admin/users');
@@ -172,10 +205,7 @@ const definitions = {
       const source = await fetch(String(args.url));
       if (!source.ok) throw Object.assign(new Error(`下载失败：HTTP ${source.status}`), { status: 400 });
       const blob = await source.blob();
-      const fileName =
-        args.fileName ??
-        decodeURIComponent(String(args.url).split('/').pop()?.split('?')[0] ?? 'upload.bin') ??
-        'upload.bin';
+      const fileName = args.fileName ? String(args.fileName) : guessFileName(args.url, blob.type);
       const when = args.takenAt ? new Date(String(args.takenAt)).toISOString() : new Date().toISOString();
       call?.progress?.(60, '正在上传到图库');
       const form = new FormData();

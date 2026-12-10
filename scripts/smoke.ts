@@ -6,6 +6,8 @@
  * 判据全部基于真实 HTTP 响应：不看数据库内部状态，不 mock。
  * 素材现场用随包 ffmpeg 生成，等于顺带验证了视频链路真的能跑。
  */
+import { ACTION_NAMES } from '../src/page/action-names.ts';
+
 const BASE = (process.env.BASE ?? 'http://127.0.0.1:18080').replace(/\/$/, '');
 const ADMIN = { email: 'admin@immich.local', password: 'immich-admin-2026', name: 'Admin' };
 const FRIEND = { email: 'friend@immich.local', password: 'immich-friend-2026', name: 'Friend' };
@@ -323,6 +325,56 @@ const steps: { name: string; run: () => Promise<string> }[] = [
       const count = seen.assetCount ?? seen.assets?.length ?? 0;
       assert(count === 2, `被分享者看到的资产数不对：${count}`);
       return `${album.albumName} 已共享，被分享者可见 ${count} 项`;
+    },
+  },
+  {
+    name: '7 总管动作依赖的接口可用',
+    run: async () => {
+      // 页面动作（src/page/actions.js）跑在平台桥里，脱离平台没法直接调；
+      // 但它落到的每个接口都能这样真打一遍，接口变了这里第一个红。
+      const token = state.adminToken as string;
+      const stats = await callJson<{ total?: number; images?: number; videos?: number }>(
+        '/api/assets/statistics',
+        {},
+        token,
+      );
+      assert(typeof stats.total === 'number' && (stats.total ?? 0) >= 2, '统计接口没有返回资产总数');
+
+      const search = await callJson<{ assets?: { items?: unknown[] } }>(
+        '/api/search/metadata',
+        postJson({ size: 5, page: 1, withExif: true }),
+        token,
+      );
+      assert((search.assets?.items?.length ?? 0) > 0, '检索接口返回空结果');
+
+      const users = await callJson<Array<{ id: string; email: string }>>('/api/admin/users', {}, token);
+      assert(
+        Array.isArray(users) && users.some((u) => u.email === 'friend@immich.local'),
+        '管理员用户列表里找不到第二个用户',
+      );
+
+      const albums = await callJson<unknown[]>('/api/albums', {}, token);
+      assert(Array.isArray(albums) && albums.length > 0, '相册列表为空');
+      return `统计 ${stats.images} 图 / ${stats.videos} 视频，检索 ${search.assets?.items?.length} 条，用户 ${users.length} 个，相册 ${albums.length} 个`;
+    },
+  },
+  {
+    name: '8 页面动作脚本已注入且五个动作齐备',
+    run: async () => {
+      // 总管能不能调动作，取决于两件事：首页注入了脚本、脚本里五个名字都在。
+      // 动作本身要平台桥才能跑，这两条是脱离平台也能验的部分。
+      const index = await call('/');
+      const html = await index.text();
+      assert(index.ok, `首页打不开：${index.status}`);
+      assert(html.includes('/__dopame/actions.js'), '首页没有注入页面动作脚本');
+
+      const script = await call('/__dopame/actions.js');
+      const js = await script.text();
+      assert(script.ok, `动作脚本取不到：${script.status}`);
+      const missing = ACTION_NAMES.filter((name) => !js.includes(name));
+      assert(missing.length === 0, `动作脚本里缺少：${missing.join(', ')}`);
+      assert(js.includes('acde:actions'), '动作脚本没有接平台的 actions 桥');
+      return `${ACTION_NAMES.length} 个动作（${ACTION_NAMES.join(', ')}）`;
     },
   },
 ];

@@ -114,7 +114,7 @@ runtime/   解出来的 Node 可执行文件
 BASE=http://127.0.0.1:18080 FFMPEG=vendor/ffmpeg/ffmpeg bun scripts/smoke.ts
 ```
 
-脚本会用随包 ffmpeg 现场生成一张 JPEG 和一段 2 秒 H.264/AAC MP4，上传、等缩略图、验 EXIF、建相册、换被分享者身份读相册，全部基于真实 HTTP 响应判定，7 步全绿才算通过。
+脚本会用随包 ffmpeg 现场生成一张 JPEG 和一段 2 秒 H.264/AAC MP4，上传、等缩略图、验 EXIF、建相册、换被分享者身份读相册，最后再打一遍总管动作依赖的接口并核对动作脚本注入；全部基于真实 HTTP 响应判定，9 步全绿才算通过（第 1–7 步对应四条核心功能，第 8–9 步是总管动作的回归）。
 
 ## 验证记录
 
@@ -127,17 +127,20 @@ BASE=http://127.0.0.1:18080 FFMPEG=vendor/ffmpeg/ffmpeg bun scripts/smoke.ts
 | 代码规范 | Windows | `bun run lint` | 20 个文件，0 error（仅 biome 的 schema 版本提示） |
 | 动作声明与实现一致 | Windows | `bun run actions:check` | 「5 个动作，声明与实现一致」 |
 | 组合门禁 | Windows | `bun run verify` | 全绿（biome + tsc + acdev check + actions:check） |
-| **四条核心功能端到端** | **Dopame 26.11 真机** | `BASE=http://127.0.0.1:2293 bun scripts/smoke.ts` | **7/7 通过** |
-| 干净目录首装 | Dopame 真机 | 空目录启动 + 全流程冒烟 | 从零 `initdb` → 全量迁移 → 就绪，`ping` 200，**冒烟 7/7 通过** |
-| 二次启动数据留存 | Dopame 真机 | 杀进程后同一数据目录重启 | 日志 `PG 集群已存在`，账号、原图、缩略图都在，**冒烟再次 7/7**，时间线累计到 4 项 |
+| **四条核心功能端到端** | **Dopame 26.11 真机** | `BASE=http://127.0.0.1:2293 bun scripts/smoke.ts` | **9/9 通过** |
+| 干净目录首装 | Dopame 真机 | 空目录启动 + 全流程冒烟 | 从零 `initdb` → 全量迁移 → 就绪，`ping` 200，**冒烟 9/9 通过** |
+| 二次启动数据留存 | Dopame 真机 | 杀进程后同一数据目录重启 | 日志 `PG 集群已存在`，账号、原图、缩略图都在，**冒烟再次 9/9**，时间线累计到 6 项 |
+| 动作依赖接口回归 | Dopame 真机 | `smoke.ts` 第 8 步 | 统计 / 检索 / 用户列表 / 相册列表四个接口全部返回到预期结构 |
+| 页面动作脚本注入 | Dopame 真机 | `smoke.ts` 第 9 步 | 首页带 `<script src="/__dopame/actions.js">`，脚本 200 且五个动作名齐备 |
 | 缺失静态资源返回 404 | Windows | 请求不存在的 `/assets/x.js` | 返回 404，不再把 `index.html` 当 JS 返回 |
 
 真机实测数据（Dopame `BUILD_ID=26.11.20261121.2786a2a`，内核 `7.3.6 #1-NixOS SMP PREEMPT_RT`，QEMU TCG 软件模拟、无硬件虚拟化）：
 
 - 首装（空数据目录）：`initdb` + 61 个迁移 + 解出 Node 运行时，到 `/api/server/ping` 返回 200 约 3–7 分钟
 - 二次启动（已有数据）：约 2–5 分钟，其中绝大部分是 NestJS 装配与迁移校验
-- 干净首装后的 `smoke.ts` 7 步耗时：`0.6s / 5.2s / 1.8s / 5.4s / 257s / 0.8s / 6.7s`（第 5 步在等缩略图，原因见下）
-- 二次启动后的 `smoke.ts` 7 步耗时：`0.3s / 3.1s / 0.8s / 7.4s / 10.6s / 0.7s / 2.4s`
+- 干净首装后的 `smoke.ts` 9 步耗时：`0.6s / 5.2s / 1.8s / 5.4s / 257s / 0.8s / 6.7s / — / —`（第 5 步在等缩略图，原因见下；后两步是后补的动作回归，首装那轮还没有）
+- 二次启动后的 `smoke.ts` 9 步耗时：`0.3s / 3.1s / 0.8s / 7.4s / 10.6s / 0.7s / 2.4s / — / —`
+- 热态（数据齐、队列空闲）9 步耗时：`0.1s / 0.7s / 0.6s / 4.0s / 6.3s / 0.5s / 1.2s / 0.8s / 0.03s`
 - 身份：以 UID 65534 的普通用户运行（PG 拒绝 root 启动，与真实安装一致）
 
 空库第一次启动时，Immich 的 microservices 会先把 22.9 万条 geodata 导入数据库（日志 `Successfully imported 229324 geodata records`）。在 QEMU TCG 软件模拟下这一步要 140 秒以上，期间缩略图任务排在后面不动，所以首装后的第一次缩略图会明显变慢——这是上游首次初始化的固有行为，不是适配层的问题，二次启动不再导入。`scripts/smoke.ts` 为此先等任务队列空闲再上传，并把缩略图等待放宽到 300 秒，避免把"机器慢"误判成"功能坏了"。
@@ -154,7 +157,8 @@ Windows 主机只用来编辑仓库与跑静态门禁：`initdb` 与 Unix domain
    验证：`kill -9` 掉 `node dist/main.js` 进程，页面十几秒内恢复；故意改坏 `vendor/pg` 路径再启动，状态页会写出具体失败原因。
 2. **单目录自包含的数据模型**：数据库、媒体、日志、socket、运行时全在应用数据目录内，备份与迁移就是拷目录。
    验证：把数据目录整体拷到另一台机器同一应用下，打开即为原样（同一账号、同一批照片）。
-3. **总管动作层（5 个）**：见下节"Manager AI"，把图库读写能力直接暴露给总管，不需要模拟点击。
+3. **总管动作层（5 个）**：见下节"Manager AI"，把图库读写能力直接暴露给总管，不需要模拟点击。分享动作指名了相册却找不到时会明确报错（不会退回到"随便挑一个相册"，避免把照片共享给错的人）；按 URL 上传时文件名会做百分号解码、非法字符替换与内容类型兜底，坏 URL 不会让上传半途失败。
+   验证：`bun run actions:check` 双向校验声明与实现；`scripts/smoke.ts` 第 8 步真打动作依赖的四个接口，第 9 步核对首页注入了动作脚本且五个名字齐备。
 4. **页面动作注入而不改上游产物**：动作脚本由后端在返回 `index.html` 时注入、独立路径 `/__dopame/actions.js` 提供，上游 `web/build` 保持原样，升级 Immich 不会被覆盖。
    验证：`curl -s http://<host>/ | grep __dopame` 能看到注入的 `<script>`；`/__dopame/actions.js` 返回 200。
 
@@ -182,7 +186,8 @@ Windows 主机只用来编辑仓库与跑静态门禁：`initdb` 与 Unix domain
 - **Bun 1.4.5**：本仓库的 TS 运行时与脚本执行器（`scripts/smoke.ts`、`scripts/check-actions.ts`）
 - **TypeScript 5.9 + Biome 2.3**：`tsc --noEmit` 严格类型检查与 lint（`bun run verify`）
 - **官方镜像抽包脚本**（`tools/*.sh`）：用 `curl` + `tar` 直接从 `ghcr.io` 取 PostgreSQL/VectorChord、Valkey、geodata、核心插件的层，不经 docker
-- **WSL Ubuntu 24.04**：Linux 侧构建与端到端验证环境（本机 Windows 上做不了 `initdb` 与符号链接）
+- **Dopame OS 真机（QEMU TCG）**：`acdev vm start` 在这台机器上会挂，改成手工 QEMU（`-accel tcg -cpu max`）启动同一份 `disk.qcow2`，用 QGA 通道（`guest-exec`）跑命令、传文件，端到端验证全部在这台 guest 里完成
+- **云主机（Ubuntu 22.04）**：代码只读复核、干净克隆核对与静态门禁；也在这里撞出了"包内二进制要求 glibc ≥ 2.38"这条基线
 - **豆包（Doubao）**：代码编写、排障与文档整理
 
 ## 已知问题
