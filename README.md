@@ -10,7 +10,7 @@
 |---|---|
 | 四条核心功能是否真能用 | `BASE=http://127.0.0.1:<port> FFMPEG=<bundle>/vendor/ffmpeg/ffmpeg bun scripts/smoke.ts` → **11/11 通过**（建 admin、传图传视频、缩略图+播放、EXIF、相册共享、动作回归、前端资源、WebSocket） |
 | 一次装好、数据不丢、跑得稳 | 真机上空数据目录首装 → 11/11；完全退出再打开 → 11/11；运行中 `kill -9` PostgreSQL → 自愈后仍 11/11（「验证记录」表） |
-| 总管能不能调用 | `acde.config.jsonc` 声明 5 个动作，`bun run actions:check` 双向校验 |
+| 总管能不能调用 | `acde.config.jsonc` 声明 5 个动作，`bun run actions:check` 双向校验，`tools/verify-page-actions.ts` 在真机上把五个动作真跑一遍（5/5） |
 | 有没有引入外网依赖 | 冒烟第 9 项：首页引用的 67 个资源全部本地可达、无外链 |
 | 有没有说实话 | 「已知问题」11 条，含 ML 关闭、无 SMTP、无外链分享、Windows 产物丢执行位、`glibc ≥ 2.38` |
 
@@ -150,6 +150,7 @@ BASE=http://127.0.0.1:18080 FFMPEG=vendor/ffmpeg/ffmpeg bun scripts/smoke.ts
 | **真产物二次启动（数据留存）** | **Dopame 26.11 真机** | 同一数据目录再起一次 | 日志 `PG 集群已存在` + `已清理残留的 postmaster.pid`，就绪 230s，时间线仍是 4 项，**冒烟 9/9** |
 | **运行中把 PostgreSQL 打成 SIGKILL** | **Dopame 26.11 真机** | `pkill -9 -x postgres` | 1 秒内自动重启并做完 crash recovery（`redo done`→`ready to accept connections`），`/api/server/ping` 全程 200；随后 **冒烟 9/9**，时间线 6 项，数据无丢失 |
 | **平台 socket 目录契约** | **Dopame 26.11 真机** | `ACDE_APP_SOCKETS=<深层目录>` 启动，检查 socket 落点 | PG 的 `.s.PGSQL.<port>` 只出现在平台给的目录里，`<数据目录>/sockets` 为空，不往 TCP 上开；冒烟 **9/9** |
+| **总管动作真跑（不只是声明）** | **Dopame 26.11 真机** | `BASE=http://127.0.0.1:2305 bun tools/verify-page-actions.ts`：把 `src/page/actions.js` 放进模拟宿主，真登录拿 Cookie，五个动作按真实参数逐个调用 | **5/5 通过**：`library_summary` 421ms、`find_assets` 184ms、`create_album` 940ms、`share_album` 644ms、`upload_from_url` 763ms；相册回读 1 项 / 成员 2 个；上传动作的进度回调 `10%→60%→100%` 都触发 |
 | **实时通道（WebSocket）连通** | **Dopame 26.11 真机** | `smoke.ts` 第 10 步：真连 `ws://<入口>/api/socket.io/?EIO=4&transport=websocket` | 反代把带 `Upgrade: websocket` 的 `/api/*` 请求透传给 Immich 内部端口（带 Cookie、双向搬帧、未连上时排队），收到 engine.io 首帧 `0{"sid":…}`，页面不再显示"连接断开" |
 | **最终产物 · 干净首次安装** | **Dopame 26.11 真机** | 用当前 commit 重新 `acdev build`，产物原样搬到空机器的空目录启动 | 就绪 180s，**10/10 全绿**（四条核心功能 + 动作回归 + 67 个前端资源） |
 | **最终产物 · 完全退出再打开（清单第二遍）** | **Dopame 26.11 真机** | 优雅停掉进程、同一数据目录再起，再跑一遍完整清单 | 日志 `PG 集群已存在` + 清掉残留锁；账号、原图、缩略图、相册全在，时间线从 2 项累加到 4 项，**10/10 全绿** |
