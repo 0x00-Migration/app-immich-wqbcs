@@ -74,10 +74,18 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 
 export class Supervisor {
   readonly #services = new Map<string, ServiceRuntime>();
+  #setupError: Error | null = null;
   #shuttingDown = false;
 
   constructor(specs: readonly ServiceSpec[]) {
-    mkdirSync(paths.logs, { recursive: true });
+    // 建日志目录会写数据目录：权限不对时在这里抛，HTTP 服务还没起来，用户只会看到进程退出。
+    // 所以先记账，等 start() 再抛——那时状态页已经把原因写在页面上了。
+    try {
+      mkdirSync(paths.logs, { recursive: true });
+      this.#setupError = null;
+    } catch (err) {
+      this.#setupError = err instanceof Error ? err : new Error(String(err));
+    }
     for (const spec of specs) {
       this.#services.set(spec.name, {
         spec,
@@ -109,6 +117,7 @@ export class Supervisor {
 
   /** 启动单个服务并等待就绪；失败抛出带服务名的错误 */
   async start(name: string): Promise<void> {
+    if (this.#setupError) throw this.#setupError;
     const svc = this.#require(name);
     svc.initial = true;
     try {

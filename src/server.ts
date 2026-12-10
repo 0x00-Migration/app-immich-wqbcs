@@ -234,7 +234,16 @@ async function main(): Promise<void> {
   const cache = cacheConfig(cachePort);
   const immich = immichConfig(db, cache, immichPort);
 
-  const nodeBinary = await ensureNodeBinary();
+  // 解 Node 运行时这一步会写数据目录，权限不对时必然失败。把它安排在 HTTP 服务起来
+  // 之前会让用户面对"进程退出、什么都没有"；所以这里先记账，等服务起来后再抛，
+  // 让状态页把真实原因写出来。
+  let nodeBinary = '';
+  let nodeError: unknown = null;
+  try {
+    nodeBinary = await ensureNodeBinary();
+  } catch (err) {
+    nodeError = err;
+  }
   const started = new Supervisor([
     postgresSpec(pgPort),
     valkeySpec(cachePort),
@@ -274,6 +283,7 @@ async function main(): Promise<void> {
 
   void (async () => {
     try {
+      if (nodeError) throw nodeError;
       await bootstrap();
       await started.start('postgres');
       await ensureDatabase(db);
