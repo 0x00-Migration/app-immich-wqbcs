@@ -133,6 +133,7 @@ BASE=http://127.0.0.1:18080 FFMPEG=vendor/ffmpeg/ffmpeg bun scripts/smoke.ts
 | 动作依赖接口回归 | Dopame 真机 | `smoke.ts` 第 8 步 | 统计 / 检索 / 用户列表 / 相册列表四个接口全部返回到预期结构 |
 | 页面动作脚本注入 | Dopame 真机 | `smoke.ts` 第 9 步 | 首页带 `<script src="/__dopame/actions.js">`，脚本 200 且五个动作名齐备 |
 | 缺失静态资源返回 404 | Windows | 请求不存在的 `/assets/x.js` | 返回 404，不再把 `index.html` 当 JS 返回 |
+| **构建产物形态可用** | **Dopame 26.11 真机** | `bun build src/server.ts --outfile backend/server.js` 造出 `acdev build` 的布局后启动 | 就绪 `ping` 200，动作脚本按 `backend/src/page/actions.js` 命中，**冒烟 9/9** |
 
 真机实测数据（Dopame `BUILD_ID=26.11.20261121.2786a2a`，内核 `7.3.6 #1-NixOS SMP PREEMPT_RT`，QEMU TCG 软件模拟、无硬件虚拟化）：
 
@@ -163,8 +164,8 @@ Windows 主机只用来编辑仓库与跑静态门禁：`initdb` 与 Unix domain
    验证：`bun run actions:check` 双向校验声明与实现；`scripts/smoke.ts` 第 8 步真打动作依赖的四个接口，第 9 步核对首页注入了动作脚本且五个名字齐备。
 4. **页面动作注入而不改上游产物**：动作脚本由后端在返回 `index.html` 时注入、独立路径 `/__dopame/actions.js` 提供，上游 `web/build` 保持原样，升级 Immich 不会被覆盖。
    验证：`curl -s http://<host>/ | grep __dopame` 能看到注入的 `<script>`；`/__dopame/actions.js` 返回 200。
-5. **扛得住"上次是被硬杀的"**：启动时清掉残留的 `postmaster.pid`（按 PID 是否真属于本数据目录判定，不误杀活着的实例）；首启就绪预算 30 分钟、每 30 秒打心跳、状态页每 5 秒自动刷新，慢机器上不会把"还在跑迁移"误判成"起不来"。
-   验证：`kill -9` 掉 PG 与后端后直接再启动，日志出现「已清理残留的 postmaster.pid」，随后正常就绪（真机实测）。
+5. **扛得住"上次是被硬杀的"，也扛得住"打包之后路径变了"**：启动时清掉残留的 `postmaster.pid`（按 PID 是否真属于本数据目录判定，不误杀活着的实例）；首启就绪预算 30 分钟、每 30 秒打心跳、状态页每 5 秒自动刷新，慢机器上不会把"还在跑迁移"误判成"起不来"；`vendor/` 与页面动作脚本都按"候选路径里谁真的存在"定位，源码态（`src/` 的上一级）和 `acdev build` 产物（`backend/`）两种布局都能跑，不靠猜。
+   验证：`kill -9` 掉 PG 与后端后直接再启动，日志出现「已清理残留的 postmaster.pid」，随后正常就绪；把后端打成单文件 `backend/server.js` 并按产物布局启动，`ping` 200、动作脚本命中 `backend/src/page/actions.js`、冒烟 9/9（真机实测）。
 
 ## Manager AI
 
