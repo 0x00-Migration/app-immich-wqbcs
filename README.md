@@ -67,7 +67,7 @@
 2. 打开 Immich。首次启动会在后台做几件事，页面此时显示"Immich 正在启动"并列出各服务状态：解出 Node 运行时 → `initdb` → 建角色与库 → 装 `vector`/`vchord` → 起 Valkey → 起 Immich 并自动跑数据库迁移。
 3. 迁移完成、`/api/server/ping` 返回 `pong` 后，页面自动进入 Immich 的注册页，填写邮箱、密码、姓名即为管理员。
 
-首次启动在普通机器上约 40–70 秒（视磁盘而定）。**之后再打开是秒级**，因为 `initdb` 与迁移只做一次。
+首次启动要把 `initdb`、角色与库、`vector`/`vchord` 扩展、Immich 的 61 个迁移跑完。**我们只在软件模拟（QEMU TCG）的 Dopame 上量过：3–7 分钟**；带硬件虚拟化的机器没有实测数据，不给数字。之后再打开约 2–5 分钟（大部分是 NestJS 装配与迁移校验）。期间页面显示状态页，不是白屏。
 
 所有落盘数据都在应用数据目录（进程的当前工作目录）下：
 
@@ -138,6 +138,7 @@ BASE=http://127.0.0.1:18080 FFMPEG=vendor/ffmpeg/ffmpeg bun scripts/smoke.ts
 | **真 `acdev build` 产物首装** | **Dopame 26.11 真机** | 把 `acdev build` 打出的 `.acde/backend` 原样搬到真机，空目录起 `backend/src/server.js` | 就绪 270s，**冒烟 9/9** |
 | **真产物二次启动（数据留存）** | **Dopame 26.11 真机** | 同一数据目录再起一次 | 日志 `PG 集群已存在` + `已清理残留的 postmaster.pid`，就绪 230s，时间线仍是 4 项，**冒烟 9/9** |
 | **运行中把 PostgreSQL 打成 SIGKILL** | **Dopame 26.11 真机** | `pkill -9 -x postgres` | 1 秒内自动重启并做完 crash recovery（`redo done`→`ready to accept connections`），`/api/server/ping` 全程 200；随后 **冒烟 9/9**，时间线 6 项，数据无丢失 |
+| **平台 socket 目录契约** | **Dopame 26.11 真机** | `ACDE_APP_SOCKETS=<深层目录>` 启动，检查 socket 落点 | PG 的 `.s.PGSQL.<port>` 只出现在平台给的目录里，`<数据目录>/sockets` 为空，不往 TCP 上开；冒烟 **9/9** |
 
 真机实测数据（Dopame `BUILD_ID=26.11.20261121.2786a2a`，内核 `7.3.6 #1-NixOS SMP PREEMPT_RT`，QEMU TCG 软件模拟、无硬件虚拟化）：
 
@@ -169,11 +170,12 @@ Windows 主机只用来编辑仓库与跑静态门禁：`initdb` 与 Unix domain
 4. **页面动作注入而不改上游产物**：动作脚本由后端在返回 `index.html` 时注入、独立路径 `/__dopame/actions.js` 提供，上游 `web/build` 保持原样，升级 Immich 不会被覆盖。
    验证：`curl -s http://<host>/ | grep __dopame` 能看到注入的 `<script>`；`/__dopame/actions.js` 返回 200。
 5. **扛得住"上次是被硬杀的"，也扛得住"打包之后路径变了"**：启动时清掉残留的 `postmaster.pid`（按 PID 是否真属于本数据目录判定，不误杀活着的实例）；首启就绪预算 30 分钟、每 30 秒打心跳、状态页每 5 秒自动刷新，慢机器上不会把"还在跑迁移"误判成"起不来"；`vendor/` 与页面动作脚本都按"候选路径里谁真的存在"定位，源码态（`src/` 的上一级）和 `acdev build` 产物（`backend/`）两种布局都能跑，不靠猜。
-   验证：`kill -9` 掉 PG 与后端后直接再启动，日志出现「已清理残留的 postmaster.pid」，随后正常就绪；把后端打成单文件 `backend/server.js` 并按产物布局启动，`ping` 200、动作脚本命中 `backend/src/page/actions.js`、冒烟 9/9（真机实测）。
+   验证：`kill -9` 掉 PG 与后端后直接再启动，日志出现「已清理残留的 postmaster.pid」，随后正常就绪；把 `acdev build` 的产物（`backend/src/server.js` + `backend/vendor` + `backend/upstream`）原样搬到真机启动，`ping` 200、动作脚本命中 `backend/src/page/actions.js`、冒烟 9/9（真机实测）。
 
 ## Manager AI
 
-**可操作**：页面保持 Immich 原生的可访问语义（按钮是真实 `<button>`，上传框是真 `<input type="file">`，相册项带名称文本），总管读页面语义即可完成"上传、翻时间线、建相册、分享"全流程，不依赖像素坐标。
+**可操作**：页面保持 Immich 原生的可访问语义（按钮是真实 `<button>`，上传框是真 `<input type="file">`，相册项带名称文本），没有为了迁移把界面换成 canvas 或 div 拼的假控件，总管读页面语义即可找到"上传、时间线、相册、共享"这几处入口，不依赖像素坐标。
+需要说明的是：**我们自己在自动化的总管环境里点完整流程这件事没有实测过**（当前测试环境没有总管），所以不把它写成已验证结论；比"点得动"更稳的路径是下面这 5 个动作，它们直接调 Immich 的 HTTP 接口，不经过 DOM。
 
 **可调用**：`acde.config.jsonc` 声明了 5 个动作，覆盖四条核心功能，页面里一一对应实现（`src/page/actions.js`，由 `scripts/check-actions.ts` 双向校验声明与实现一致）：
 
@@ -211,7 +213,7 @@ Windows 主机只用来编辑仓库与跑静态门禁：`initdb` 与 Unix domain
 3. **外部共享链接不可用**：Immich 的 shared link 需要外部可访问的域名，平台内页面固定 `http://acde.local`，链接只在应用内有效。
 4. **没有备份/restic**：Immich 自带的 FUTO 备份功能随包未提供 restic，启动日志会有一行 `restic was not found on PATH` 的警告，属预期。
 5. **只有 amd64，且要求 `glibc ≥ 2.38`**：随包二进制是 `linux-x64`（PG、Valkey、Node、ffmpeg、sharp 都是），Valkey 9 那批还引用了 `GLIBC_2.38` 符号。Dopame 满足；arm64 与更老的发行版都跑不了。
-6. **首次启动耗时随 CPU 浮动**：原生虚拟化下 40–70 秒；QEMU TCG 软件模拟下实测 6–7 分钟，二次启动 4–5 分钟。状态页实时显示各服务进度，不是卡死。后端内部就绪等待上限设为 10 分钟。
+6. **首次启动耗时随 CPU 浮动**：QEMU TCG 软件模拟下实测 3–7 分钟（忙的时候到 15 分钟），二次启动 2–5 分钟；原生虚拟化会更快但没有实测数字，不写猜测值。状态页实时显示各服务进度，不是卡死。后端内部给 Immich 的就绪预算为 **30 分钟**（超过才判定启动失败）。
 7. **Node 以压缩包随行**：`vendor/node/bin/node.gz`，首启解到 `<数据目录>/runtime/node`。这样做是因为单文件 118MB 超过托管平台 100MB 的单文件上限。解压后不再重复。
 8. **`heapMb: 1024`**：给 NestJS + PG 留够堆，沙箱上限 4GiB 内。机器内存很小时首次迁移可能偏慢，但不会失败。
 9. **地图瓦片不联网**：反向地理编码（城市/国家名）用随包 geodata 在本地算，地图底图仍需外网，离线时地图区域是空白。
