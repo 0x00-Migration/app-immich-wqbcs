@@ -37,3 +37,6 @@ upstream/web/*
 # 编辑器
 .vscode/
 .idea/
+# 本地构建产物与临时打包
+.acde/
+acde-artifact.tar

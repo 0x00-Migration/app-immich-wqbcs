@@ -4,7 +4,17 @@
  * 幂等：每步都可重复执行；只有 PG_VERSION 不存在时才 initdb。
  * 所有路径来自 paths.ts，所有连接走 unix socket。
  */
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  unlinkSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import type { DatabaseConfig } from './config.ts';
 import { paths } from './paths.ts';
@@ -75,14 +85,36 @@ export function ensureExecutables(): number {
   );
 
   let fixed = 0;
+  const blocked: string[] = [];
   for (const file of targets) {
     if (!existsSync(file)) continue;
-    const mode = statSync(file).mode & 0o777;
-    if ((mode & 0o100) !== 0) continue;
-    chmodSync(file, 0o755);
-    fixed += 1;
+    if (canExecute(file)) continue;
+    try {
+      chmodSync(file, 0o755);
+      fixed += 1;
+    } catch {
+      // bundle 归安装者所有且只读时改不了权限位。这时不该让整个应用崩掉：
+      // 记下来，能不能跑交给真正用到它的服务去报错，用户至少能看到一句人话。
+      blocked.push(file);
+    }
+  }
+  if (blocked.length > 0) {
+    console.warn(
+      `[immich] ${blocked.length} 个随包二进制没有可执行位，且当前用户无权修改（bundle 只读）。` +
+        `请用安装用户执行一次 chmod -R a+rX,--chmod 755 <安装目录>/backend/vendor；首个受影响文件：${blocked[0]}`,
+    );
   }
   return fixed;
+}
+
+/** 当前用户能不能真的执行它（比只看权限位可靠：还要过 owner/group 与 noexec 挂载） */
+function canExecute(file: string): boolean {
+  try {
+    accessSync(file, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
