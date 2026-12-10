@@ -135,6 +135,9 @@ BASE=http://127.0.0.1:18080 FFMPEG=vendor/ffmpeg/ffmpeg bun scripts/smoke.ts
 | 缺失静态资源返回 404 | Windows | 请求不存在的 `/assets/x.js` | 返回 404，不再把 `index.html` 当 JS 返回 |
 | **构建产物形态可用** | **Dopame 26.11 真机** | `bun build src/server.ts --outfile backend/server.js` 造出 `acdev build` 的布局后启动 | 就绪 `ping` 200，动作脚本按 `backend/src/page/actions.js` 命中，**冒烟 9/9** |
 | **干净目录 + 构建产物形态首装** | **Dopame 26.11 真机** | 全新空目录、空端口、产物布局启动，直接跑冒烟 | 就绪 360s，**冒烟 9/9**（首启建 admin、上传、缩略图/播放、EXIF、相册共享全过） |
+| **真 `acdev build` 产物首装** | **Dopame 26.11 真机** | 把 `acdev build` 打出的 `.acde/backend` 原样搬到真机，空目录起 `backend/src/server.js` | 就绪 270s，**冒烟 9/9** |
+| **真产物二次启动（数据留存）** | **Dopame 26.11 真机** | 同一数据目录再起一次 | 日志 `PG 集群已存在` + `已清理残留的 postmaster.pid`，就绪 230s，时间线仍是 4 项，**冒烟 9/9** |
+| **运行中把 PostgreSQL 打成 SIGKILL** | **Dopame 26.11 真机** | `pkill -9 -x postgres` | 1 秒内自动重启并做完 crash recovery（`redo done`→`ready to accept connections`），`/api/server/ping` 全程 200；随后 **冒烟 9/9**，时间线 6 项，数据无丢失 |
 
 真机实测数据（Dopame `BUILD_ID=26.11.20261121.2786a2a`，内核 `7.3.6 #1-NixOS SMP PREEMPT_RT`，QEMU TCG 软件模拟、无硬件虚拟化）：
 
