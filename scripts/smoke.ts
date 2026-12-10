@@ -377,6 +377,59 @@ const steps: { name: string; run: () => Promise<string> }[] = [
       return `${ACTION_NAMES.length} 个动作（${ACTION_NAMES.join(', ')}）`;
     },
   },
+  {
+    name: '9 前端资源齐全且不依赖外网',
+    run: async () => {
+      // 接口全绿但页面白屏，验收一样是 0 分。这里把首页引用的每个资源真取一遍：
+      // 必须 200、MIME 对得上，而且首页不能引用外网地址（会被页面的固定 origin 拦掉）。
+      const index = await call('/');
+      assert(index.ok, `首页打不开：${index.status}`);
+      const html = await index.text();
+
+      const collect = (re: RegExp): string[] =>
+        [...html.matchAll(re)].flatMap((m) => (typeof m[1] === 'string' ? [m[1]] : []));
+
+      const external = collect(/(?:src|href)="(https?:\/\/[^"]+)"/g).filter(
+        (url) => !url.startsWith('http://acde.local'),
+      );
+      assert(external.length === 0, `首页引用了外网资源：${external.slice(0, 3).join('、')}`);
+
+      const refs = [
+        ...new Set(
+          collect(/(?:src|href)="(\/[^"]+)"/g)
+            .filter((url) => !url.startsWith('/api'))
+            .filter((url) => /\.(js|css|ttf|woff2?|svg|ico|png|webmanifest)$/.test(url)),
+        ),
+      ];
+      assert(refs.length > 0, '首页没有引用任何前端资源');
+
+      const bad: string[] = [];
+      for (const url of refs) {
+        const res = await call(url);
+        const type = res.headers.get('content-type') ?? '';
+        if (!res.ok) {
+          bad.push(`${url} → ${res.status}`);
+          continue;
+        }
+        const expect = url.endsWith('.js')
+          ? 'javascript'
+          : url.endsWith('.css')
+            ? 'css'
+            : url.endsWith('.ttf')
+              ? 'font'
+              : url.endsWith('.svg')
+                ? 'image/svg'
+                : url.endsWith('.ico')
+                  ? 'image/'
+                  : url.endsWith('.png')
+                    ? 'image/png'
+                    : '';
+        if (expect && !type.includes(expect)) bad.push(`${url} → ${type || '无 content-type'}`);
+      }
+      assert(bad.length === 0, `前端资源有问题：${bad.slice(0, 4).join('；')}`);
+      return `${refs.length} 个首页资源全部 200、MIME 正确，无外网引用`;
+    },
+  },
 ];
 
 let failed = 0;
