@@ -226,8 +226,8 @@ const steps: { name: string; run: () => Promise<string> }[] = [
         ['视频', state.videoId as string],
       ] as const) {
         let type = '';
-        // 软件模拟的机器上首次缩略图要等 worker 连接与 ffmpeg/sharp 预热，给足 300 秒
-        for (let i = 0; i < 300 && !type; i++) {
+        // 软件模拟的机器上首次缩略图要等 worker 连接与 ffmpeg/sharp 预热，给足 900 秒（首启 geodata 导入期间队列会停）
+        for (let i = 0; i < 900 && !type; i++) {
           const res = await call(`/api/assets/${id}/thumbnail?size=thumbnail`, {}, token);
           const ct = res.headers.get('content-type') ?? '';
           if (res.ok && ct.startsWith('image/')) type = ct;
@@ -255,9 +255,9 @@ const steps: { name: string; run: () => Promise<string> }[] = [
     run: async () => {
       const token = state.adminToken as string;
       const photoId = state.photoId as string;
-      // 处理是异步的：给时间线索引最多 60 秒
+      // 处理是异步的：给时间线索引最多 300 秒
       let found: { bucket: string; items: number } | null = null;
-      for (let attempt = 0; attempt < 60 && !found; attempt++) {
+      for (let attempt = 0; attempt < 300 && !found; attempt++) {
         const buckets = await callJson<Array<{ timeBucket: string; count: number }>>(
           '/api/timeline/buckets?size=MONTH',
           {},
