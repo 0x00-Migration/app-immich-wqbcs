@@ -139,7 +139,7 @@ BASE=http://127.0.0.1:18080 FFMPEG=vendor/ffmpeg/ffmpeg bun scripts/smoke.ts
 - 首装（空数据目录）：`initdb` + 61 个迁移 + 解出 Node 运行时，到 `/api/server/ping` 返回 200 约 3–7 分钟
 - 二次启动（已有数据）：约 2–5 分钟，其中绝大部分是 NestJS 装配与迁移校验
 - 干净首装后的 `smoke.ts` 9 步耗时：`0.6s / 6.7s / 3.6s / 9.3s / 291s / 4.8s / 6.9s / 2.3s / 0.3s`（第 5 步在等缩略图，原因见下）
-- 二次启动后的 `smoke.ts` 9 步耗时：`0.3s / 3.1s / 0.8s / 7.4s / 10.6s / 0.7s / 2.4s / — / —`
+- 二次启动后的 `smoke.ts` 9 步耗时：`0.2s / 2.7s / 1.2s / 7.1s / 13.0s / 0.9s / 2.2s / 1.0s / 0.1s`
 - 热态（数据齐、队列空闲）9 步耗时：`0.1s / 0.7s / 0.6s / 4.0s / 6.3s / 0.5s / 1.2s / 0.8s / 0.03s`
 - 身份：以 UID 65534 的普通用户运行（PG 拒绝 root 启动，与真实安装一致）
 
@@ -149,7 +149,7 @@ BASE=http://127.0.0.1:18080 FFMPEG=vendor/ffmpeg/ffmpeg bun scripts/smoke.ts
 
 Windows 主机只用来编辑仓库与跑静态门禁：`initdb` 与 Unix domain socket 依赖 POSIX 语义，且包内二进制是 `linux-x64`。`acdev build` 在 Windows 上会因为符号链接与文件数量长时间挂住，真机构建与运行都以 Dopame guest 为准。
 
-**宿主基线**：随包的 PostgreSQL/VectorChord 与 Valkey 9 取自官方镜像，二进制要求 `glibc ≥ 2.38`（Valkey 9 的二进制直接引用 `GLIBC_2.38` 符号，`libstdc++` 需要 `GLIBC_2.36`）。Dopame 满足这个基线，所以"装完即用"成立；更老的用户态（例如 Ubuntu 22.04 的 glibc 2.35）跑不起来，限制点在基座而不是适配层——真要下探，把 `tools/fetch-pg-rootfs.sh` 的镜像 tag 换成更老的版本重新抽包即可，代价是多带一份 libc。这条是在云主机（Ubuntu 22.04）上实测撞出来的，不是推测。
+**宿主基线**：随包的 PostgreSQL/VectorChord 与 Valkey 9 取自官方镜像，二进制要求 `glibc ≥ 2.38`（Valkey 9 的二进制直接引用 `GLIBC_2.38` 符号，`libstdc++` 需要 `GLIBC_2.36`）。Dopame 满足这个基线，所以"装完即用"成立；更老的用户态（例如 Ubuntu 22.04 的 glibc 2.35）跑不起来，限制点在基座而不是适配层——真要下探，把取镜像那一步（`tools/fetch-image.ps1` + `tools/extract-image.ps1`）的 tag 换成更老的版本重新抽包即可，代价是多带一份 libc。这条是在云主机（Ubuntu 22.04）上实测撞出来的，不是推测。
 
 ## New features
 
