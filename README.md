@@ -128,7 +128,7 @@ BASE=http://127.0.0.1:18080 FFMPEG=vendor/ffmpeg/ffmpeg bun scripts/smoke.ts
 
 ## 验证记录
 
-下面每条都是在仓库当前 commit 上实际跑过的，不是设计意图：
+下面每条都是在仓库当前 commit 上实际跑过的，不是设计意图。**表里早期的 `9/9`、`10/10` 是当时脚本的项数**（前端资源自检、WebSocket 握手是后来才加的），现在跑同一个脚本是 `11/11`；数字按当时的脚本记，不改写成 11/11。
 
 | 检查 | 环境 | 命令 | 结果 |
 |---|---|---|---|
@@ -186,7 +186,7 @@ Windows 主机只用来编辑仓库与跑静态门禁：`initdb` 与 Unix domain
 2. **单目录自包含的数据模型**：数据库、媒体、日志、socket、运行时全在应用数据目录内，备份与迁移就是拷目录。
    验证：把数据目录整体拷到另一台机器同一应用下，打开即为原样（同一账号、同一批照片）。
 3. **总管动作层（5 个）**：见下节"Manager AI"，把图库读写能力直接暴露给总管，不需要模拟点击。分享动作指名了相册却找不到时会明确报错（不会退回到"随便挑一个相册"，避免把照片共享给错的人）；按 URL 上传时文件名会做百分号解码、非法字符替换与内容类型兜底，坏 URL 不会让上传半途失败。
-   验证：`bun run actions:check` 双向校验声明与实现；`scripts/smoke.ts` 第 7 步真打动作依赖的四个接口，第 8 步核对首页注入了动作脚本且五个名字齐备。
+   验证：`bun run actions:check` 双向校验声明与实现；`scripts/smoke.ts` 第 7 步真打动作依赖的四个接口，第 8 步核对首页注入了动作脚本且五个名字齐备；`tools/verify-page-actions.ts` 在真机上把五个动作**真跑一遍（5/5）**——真登录拿 Cookie、按真实参数调用、相册回读校验。
 4. **页面动作注入而不改上游产物**：动作脚本由后端在返回 `index.html` 时注入、独立路径 `/__dopame/actions.js` 提供，上游 `web/build` 保持原样，升级 Immich 不会被覆盖。
    验证：`curl -s http://<host>/ | grep __dopame` 能看到注入的 `<script>`；`/__dopame/actions.js` 返回 200。
 5. **扛得住"上次是被硬杀的"，也扛得住"打包之后路径变了"**：启动时清掉残留的 `postmaster.pid`（按 PID 是否真属于本数据目录判定，不误杀活着的实例）；首启就绪预算 30 分钟、每 30 秒打心跳、状态页每 5 秒自动刷新，慢机器上不会把"还在跑迁移"误判成"起不来"；`vendor/` 与页面动作脚本都按"候选路径里谁真的存在"定位，源码态（`src/` 的上一级）和 `acdev build` 产物（`backend/`）两种布局都能跑，不靠猜。
@@ -208,6 +208,8 @@ Windows 主机只用来编辑仓库与跑静态门禁：`initdb` 与 Unix domain
 | `upload_from_url` | 上传照片/视频 | `url`、`fileName`、`takenAt` | 新资产 id、状态、字节数 |
 
 动作跑在页面里，带的是当前登录用户的会话 Cookie，因此不需要把任何凭据交给外部进程；未登录时返回 `unauthenticated`，权限不足返回 `forbidden`，不会静默失败。
+
+返回值遵循平台的 `ActionResult` 契约（`.acde-sdk/src/types/actions/index.d.ts`：成功 `{ ok: true, output }`，失败 `{ error: { code, message } }`），长任务（`upload_from_url`）会通过 `call.progress(done, text)` 报进度——这一点在真机那次验证里能看到 `10% → 60% → 100%` 三段回调。
 
 ## AI tools
 
