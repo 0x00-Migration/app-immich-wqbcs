@@ -95,6 +95,10 @@ async function serveStatic(request: Request): Promise<Response> {
   const file = Bun.file(candidate);
   if (await file.exists()) return new Response(file);
 
+  // 带扩展名的是静态资源请求：找不到就 404。否则把 index.html 当 JS/CSS 返回，
+  // 浏览器会拿 HTML 去解析脚本，报出难懂的语法错，缓存也会被写脏。
+  if (/\.[a-z0-9]{1,8}$/i.test(rel)) return new Response('not found', { status: 404 });
+
   const indexPath = join(webRoot, 'index.html');
   const index = Bun.file(indexPath);
   if (await index.exists()) {

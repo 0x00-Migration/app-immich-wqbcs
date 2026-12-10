@@ -46,6 +46,32 @@ const postJson = (body: unknown): RequestInit => ({
 });
 
 /**
+ * 等到后台任务队列空下来再开始上传。
+ *
+ * 空库首启时 Immich 会先导入 22 万条 geodata（软件模拟的机器上要两三分钟），
+ * 这段时间缩略图任务排在后面不动。不先等一等，就会把"机器慢"误判成"缩略图坏了"。
+ * 拿不到任务接口（版本差异）时直接跳过，不影响后续断言。
+ */
+async function waitForJobsIdle(token: string, timeoutMs = 420_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    let queues: Array<{ jobCounts?: Record<string, number> }>;
+    try {
+      queues = await callJson<Array<{ jobCounts?: Record<string, number> }>>('/api/jobs', {}, token);
+    } catch {
+      return;
+    }
+    if (!Array.isArray(queues)) return;
+    const busy = queues.filter((q) => {
+      const counts = q.jobCounts ?? {};
+      return (counts.active ?? 0) + (counts.waiting ?? 0) > 0;
+    });
+    if (busy.length === 0) return;
+    await Bun.sleep(3000);
+  }
+}
+
+/**
  * 现场生成一张 JPEG 和一段 2 秒 H.264/AAC MP4。
  *
  * 每次都重新生成，并且让画面内容随机（颜色 / 色相）——Immich 的重复检测按内容哈希，
@@ -181,6 +207,8 @@ const steps: { name: string; run: () => Promise<string> }[] = [
     run: async () => {
       const { jpg, mp4 } = await makeMedia();
       const token = state.adminToken as string;
+      // 首启的 geodata 导入会占住 worker，先等队列清空
+      await waitForJobsIdle(token);
       state.photoId = await uploadOne(token, jpg, 'image/jpeg');
       state.videoId = await uploadOne(token, mp4, 'video/mp4');
       return `照片 ${state.photoId.slice(0, 8)} / 视频 ${state.videoId.slice(0, 8)}`;
@@ -196,8 +224,8 @@ const steps: { name: string; run: () => Promise<string> }[] = [
         ['视频', state.videoId as string],
       ] as const) {
         let type = '';
-        // 软件模拟的机器上首次缩略图要等 worker 连接与 ffmpeg/sharp 预热，给足 120 秒
-        for (let i = 0; i < 120 && !type; i++) {
+        // 软件模拟的机器上首次缩略图要等 worker 连接与 ffmpeg/sharp 预热，给足 300 秒
+        for (let i = 0; i < 300 && !type; i++) {
           const res = await call(`/api/assets/${id}/thumbnail?size=thumbnail`, {}, token);
           const ct = res.headers.get('content-type') ?? '';
           if (res.ok && ct.startsWith('image/')) type = ct;

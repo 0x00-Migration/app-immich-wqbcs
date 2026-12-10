@@ -45,12 +45,18 @@ interface ServiceRuntime {
   lastError: string | null;
   stopping: boolean;
   timer: NodeJS.Timeout | null;
+  /** 本次 spawn 是首启（有人 await 结果），失败要直接抛出，不走后台重试 */
+  initial: boolean;
+  /** 上次进入 ready 的时刻，用来把"稳定运行后的偶发崩溃"和"启动即崩"区分开 */
+  readyAt: number | null;
 }
 
 const DEFAULT_READY_TIMEOUT_MS = 90_000;
 const DEFAULT_MAX_RESTARTS = 5;
 const BACKOFF_BASE_MS = 1_000;
 const BACKOFF_CAP_MS = 16_000;
+/** 稳定运行超过这个时长后再崩溃，重启预算清零——否则长跑进程偶发崩几次就再也起不来 */
+const STABLE_WINDOW_MS = 60_000;
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -69,6 +75,8 @@ export class Supervisor {
         lastError: null,
         stopping: false,
         timer: null,
+        initial: false,
+        readyAt: null,
       });
     }
   }
@@ -90,7 +98,12 @@ export class Supervisor {
   /** 启动单个服务并等待就绪；失败抛出带服务名的错误 */
   async start(name: string): Promise<void> {
     const svc = this.#require(name);
-    await this.#spawnAndWait(svc);
+    svc.initial = true;
+    try {
+      await this.#spawnAndWait(svc);
+    } finally {
+      svc.initial = false;
+    }
   }
 
   /** 按给定顺序串行启动 */
@@ -143,7 +156,8 @@ export class Supervisor {
       svc.child = null;
       if (svc.stopping || this.#shuttingDown) return;
       svc.lastError = `${svc.spec.name} 退出：code=${code ?? '-'} signal=${signal ?? '-'}`;
-      void this.#scheduleRestart(svc);
+      // 首启失败由 await 方抛出并显示在状态页，不要再并行开一条后台重启链
+      if (!svc.initial) void this.#scheduleRestart(svc);
     });
 
     child.on('error', (err) => {
@@ -159,6 +173,7 @@ export class Supervisor {
         if (await svc.spec.ready()) {
           svc.state = 'ready';
           svc.lastError = null;
+          svc.readyAt = Date.now();
           return;
         }
       } catch {
@@ -175,6 +190,10 @@ export class Supervisor {
 
   async #scheduleRestart(svc: ServiceRuntime): Promise<void> {
     const max = svc.spec.maxRestarts ?? DEFAULT_MAX_RESTARTS;
+    // 上一轮稳定跑够了，说明不是启动期问题，把预算还回去
+    if (svc.readyAt !== null && Date.now() - svc.readyAt >= STABLE_WINDOW_MS) {
+      svc.restarts = 0;
+    }
     if (svc.restarts >= max) {
       svc.state = 'failed';
       svc.lastError = `${svc.lastError ?? svc.spec.name}（已重启 ${svc.restarts} 次，放弃）`;
