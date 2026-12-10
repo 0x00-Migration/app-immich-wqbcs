@@ -134,6 +134,7 @@ BASE=http://127.0.0.1:18080 FFMPEG=vendor/ffmpeg/ffmpeg bun scripts/smoke.ts
 | 页面动作脚本注入 | Dopame 真机 | `smoke.ts` 第 9 步 | 首页带 `<script src="/__dopame/actions.js">`，脚本 200 且五个动作名齐备 |
 | 缺失静态资源返回 404 | Windows | 请求不存在的 `/assets/x.js` | 返回 404，不再把 `index.html` 当 JS 返回 |
 | **构建产物形态可用** | **Dopame 26.11 真机** | `bun build src/server.ts --outfile backend/server.js` 造出 `acdev build` 的布局后启动 | 就绪 `ping` 200，动作脚本按 `backend/src/page/actions.js` 命中，**冒烟 9/9** |
+| **干净目录 + 构建产物形态首装** | **Dopame 26.11 真机** | 全新空目录、空端口、产物布局启动，直接跑冒烟 | 就绪 360s，**冒烟 9/9**（首启建 admin、上传、缩略图/播放、EXIF、相册共享全过） |
 
 真机实测数据（Dopame `BUILD_ID=26.11.20261121.2786a2a`，内核 `7.3.6 #1-NixOS SMP PREEMPT_RT`，QEMU TCG 软件模拟、无硬件虚拟化）：
 
