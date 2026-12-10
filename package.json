@@ -9,8 +9,9 @@
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit",
-    "verify": "bun run lint && bun run typecheck && bun run check && bun run actions:check",
+    "verify": "bun run lint && bun run typecheck && bun run check && bun run actions:check && bun run bundle:check",
     "actions:check": "bun run scripts/check-actions.ts",
+    "bundle:check": "bun run scripts/check-bundle.ts",
     "smoke": "bun run scripts/smoke.ts"
   },
   "devDependencies": {
