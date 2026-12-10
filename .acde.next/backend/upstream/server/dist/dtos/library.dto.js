@@ -1,0 +1,116 @@
+import * as openapi from "@nestjs/swagger";
+import { createZodDto } from 'nestjs-zod';
+import z from 'zod';
+import { isoDatetimeToDate } from "../validation.js";
+const stringArrayMax128 = z
+    .array(z.string())
+    .max(128)
+    .refine((arr) => arr.every((s) => s.trim() !== ''), 'Array items must not be empty')
+    .refine((arr) => new Set(arr).size === arr.length, 'Array must have unique items');
+const CreateLibrarySchema = z
+    .object({
+    ownerId: z.uuidv4().describe('Owner user ID'),
+    name: z.string().min(1).optional().describe('Library name'),
+    importPaths: stringArrayMax128.optional().describe('Import paths (max 128)'),
+    exclusionPatterns: stringArrayMax128.optional().describe('Exclusion patterns (max 128)'),
+})
+    .meta({ id: 'CreateLibraryDto' });
+const UpdateLibrarySchema = z
+    .object({
+    name: z.string().min(1).optional().describe('Library name'),
+    importPaths: stringArrayMax128.optional().describe('Import paths (max 128)'),
+    exclusionPatterns: stringArrayMax128.optional().describe('Exclusion patterns (max 128)'),
+})
+    .meta({ id: 'UpdateLibraryDto' });
+const ValidateLibrarySchema = z
+    .object({
+    importPaths: stringArrayMax128.optional().describe('Import paths to validate (max 128)'),
+    exclusionPatterns: stringArrayMax128.optional().describe('Exclusion patterns (max 128)'),
+})
+    .meta({ id: 'ValidateLibraryDto' });
+const ValidateLibraryImportPathResponseSchema = z
+    .object({
+    importPath: z.string().describe('Import path'),
+    isValid: z.boolean().describe('Is valid'),
+    message: z.string().optional().describe('Validation message'),
+})
+    .meta({ id: 'ValidateLibraryImportPathResponseDto' });
+const ValidateLibraryResponseSchema = z
+    .object({
+    importPaths: z
+        .array(ValidateLibraryImportPathResponseSchema)
+        .optional()
+        .describe('Validation results for import paths'),
+})
+    .meta({ id: 'ValidateLibraryResponseDto' });
+const LibraryResponseSchema = z
+    .object({
+    id: z.uuidv4().describe('Library ID'),
+    ownerId: z.uuidv4().describe('Owner user ID'),
+    name: z.string().describe('Library name'),
+    assetCount: z.int().describe('Number of assets'),
+    importPaths: z.array(z.string()).describe('Import paths'),
+    exclusionPatterns: z.array(z.string()).describe('Exclusion patterns'),
+    createdAt: isoDatetimeToDate.describe('Creation date'),
+    updatedAt: isoDatetimeToDate.describe('Last update date'),
+    refreshedAt: isoDatetimeToDate.nullable().describe('Last refresh date'),
+})
+    .meta({ id: 'LibraryResponseDto' });
+const LibraryStatsResponseSchema = z
+    .object({
+    photos: z.int().describe('Number of photos'),
+    videos: z.int().describe('Number of videos'),
+    total: z.int().describe('Total number of assets'),
+    usage: z.int().describe('Storage usage in bytes'),
+})
+    .meta({ id: 'LibraryStatsResponseDto' });
+export class CreateLibraryDto extends createZodDto(CreateLibrarySchema) {
+    static _OPENAPI_METADATA_FACTORY() {
+        return {};
+    }
+}
+export class UpdateLibraryDto extends createZodDto(UpdateLibrarySchema) {
+    static _OPENAPI_METADATA_FACTORY() {
+        return {};
+    }
+}
+export class ValidateLibraryDto extends createZodDto(ValidateLibrarySchema) {
+    static _OPENAPI_METADATA_FACTORY() {
+        return {};
+    }
+}
+export class ValidateLibraryResponseDto extends createZodDto(ValidateLibraryResponseSchema) {
+    static _OPENAPI_METADATA_FACTORY() {
+        return {};
+    }
+}
+export class ValidateLibraryImportPathResponseDto extends createZodDto(ValidateLibraryImportPathResponseSchema) {
+    static _OPENAPI_METADATA_FACTORY() {
+        return {};
+    }
+}
+export class LibraryResponseDto extends createZodDto(LibraryResponseSchema) {
+    static _OPENAPI_METADATA_FACTORY() {
+        return {};
+    }
+}
+export class LibraryStatsResponseDto extends createZodDto(LibraryStatsResponseSchema) {
+    static _OPENAPI_METADATA_FACTORY() {
+        return {};
+    }
+}
+export function mapLibrary(entity) {
+    const assetCount = entity.assets ? entity.assets.length : 0;
+    return {
+        id: entity.id,
+        ownerId: entity.ownerId,
+        name: entity.name,
+        createdAt: entity.createdAt,
+        updatedAt: entity.updatedAt,
+        refreshedAt: entity.refreshedAt,
+        assetCount,
+        importPaths: entity.importPaths,
+        exclusionPatterns: entity.exclusionPatterns,
+    };
+}
+//# sourceMappingURL=library.dto.js.map

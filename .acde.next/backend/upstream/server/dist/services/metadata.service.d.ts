@@ -1,0 +1,43 @@
+import { ExifDateTime } from 'exiftool-vendored';
+import { JobName, JobStatus } from "../enum.js";
+import type { ArgOf } from "../repositories/event.repository.js";
+import { ImmichTags } from "../repositories/metadata.repository.js";
+import { BaseService } from "./base.service.js";
+import type { JobOf } from "../types.js";
+export declare function firstDateTime(tags: ImmichTags): {
+    tag: keyof ImmichTags;
+    dateTime: ExifDateTime;
+} | undefined;
+export declare class MetadataService extends BaseService {
+    onBootstrap(): Promise<void>;
+    onShutdown(): Promise<void>;
+    onConfigInit({ newConfig }: ArgOf<'ConfigInit'>): void;
+    onConfigUpdate({ newConfig }: ArgOf<'ConfigUpdate'>): void;
+    private init;
+    private linkLivePhotos;
+    private isOrientationSidewards;
+    handleQueueMetadataExtraction(job: JobOf<JobName.AssetExtractMetadataQueueAll>): Promise<JobStatus>;
+    handleMetadataExtraction(data: JobOf<JobName.AssetExtractMetadata>): Promise<void>;
+    handleQueueSidecar({ force }: JobOf<JobName.SidecarQueueAll>): Promise<JobStatus>;
+    handleSidecarCheck({ id }: JobOf<JobName.SidecarCheck>): Promise<JobStatus | undefined>;
+    handleTagAsset({ assetId }: ArgOf<'AssetTag'>): Promise<void>;
+    handleUntagAsset({ assetId }: ArgOf<'AssetUntag'>): Promise<void>;
+    handleSidecarWrite(job: JobOf<JobName.SidecarWrite>): Promise<JobStatus>;
+    private getSidecarCandidates;
+    private getImageDimensions;
+    private getExifTags;
+    private getTagList;
+    private applyTagList;
+    private isMotionPhoto;
+    private applyMotionPhotos;
+    private hasTaggedFaces;
+    private orientRegionInfo;
+    private applyTaggedFaces;
+    private getDates;
+    private hasGeo;
+    private getAutoStackId;
+    private getBitsPerSample;
+    private getDuration;
+    private getVideoTags;
+    private getHeifOrientation;
+}

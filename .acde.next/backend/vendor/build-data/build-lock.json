@@ -1,0 +1,50 @@
+{
+  "sources": [
+    {
+      "name": "imagemagick",
+      "repository": "ImageMagick/ImageMagick",
+      "version": "7.1.2-21",
+      "revision": "c86de049cefb8dd739e16f0e2fdc1ef8d2006d59"
+    },
+    {
+      "name": "jpegli",
+      "repository": "google/jpegli",
+      "branch": "main",
+      "revision": "031a0077f5799a6041004267fc12b956c1f52a20"
+    },
+    {
+      "name": "libheif",
+      "repository": "strukturag/libheif",
+      "version": "1.23.6",
+      "revision": "f81f28ac014b1c28dee483ac45b72c6b05bc421a"
+    },
+    {
+      "name": "libjxl",
+      "repository": "libjxl/libjxl",
+      "version": "0.12.0",
+      "revision": "a7a9c787341cf703dede03c2009fa460cae5e5df"
+    },
+    {
+      "name": "libraw",
+      "repository": "LibRaw/LibRaw",
+      "version": "0.22.2-1",
+      "revision": "e419de08001de28ae6988ecb22df47e52b9c5eaa"
+    },
+    {
+      "name": "libvips",
+      "repository": "libvips/libvips",
+      "version": "8.18.7",
+      "revision": "24ad4d042940e6bf99a68871ba886ca8847c9c82"
+    }
+  ],
+  "packages": [
+    {
+      "name": "ffmpeg",
+      "version": "7.1.4-3",
+      "sha256": {
+        "amd64": "8e30f9f7f3958c524bec8334540e4241145ad4300b328a08a55783c619187225",
+        "arm64": "a8fa3ec7cf8fbaf06bb4fdb768d4dd7798277fe4c4b66884c777dc7d575877fb"
+      }
+    }
+  ]
+}
