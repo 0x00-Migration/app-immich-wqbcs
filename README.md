@@ -155,7 +155,8 @@ BASE=http://127.0.0.1:18080 FFMPEG=vendor/ffmpeg/ffmpeg bun scripts/smoke.ts
 | **最终产物 · 干净首次安装** | **Dopame 26.11 真机** | 用当前 commit 重新 `acdev build`，产物原样搬到空机器的空目录启动 | 就绪 180s，**10/10 全绿**（四条核心功能 + 动作回归 + 67 个前端资源） |
 | **最终产物 · 完全退出再打开（清单第二遍）** | **Dopame 26.11 真机** | 优雅停掉进程、同一数据目录再起，再跑一遍完整清单 | 日志 `PG 集群已存在` + 清掉残留锁；账号、原图、缩略图、相册全在，时间线从 2 项累加到 4 项，**10/10 全绿** |
 | **最终产物（本仓库 tip 构建）· 空目录首装** | **Dopame 26.11 真机** | `acdev build`（1723s）→ 产物搬到空机器、空数据目录、全新端口，起 `backend/src/server.js`，直接跑十一项 | 就绪约 5–6 分钟，**11/11 全绿**（首启建 admin、上传、缩略图/播放、EXIF、相册共享、动作回归、67 个前端资源、socket.io 握手） |
-| **最终产物（本仓库 tip 构建）· 完全退出再打开** | **Dopame 26.11 真机** | 优雅停掉进程、同一数据目录再起，再跑一遍完整清单 | 日志 `PG 集群已存在`；账号、原图、缩略图、相册全在，时间线从 2 项累加到 4 项，**11/11 全绿** |
+| **最终产物 · 完全退出再打开** | **Dopame 26.11 真机** | 优雅停掉进程、同一数据目录再起，再跑一遍完整清单 | 日志 `PG 集群已存在`；账号、原图、缩略图、相册全在，时间线从 2 项累加到 4 项，**11/11 全绿** |
+| **最终产物 · 运行中把 PostgreSQL 打成 SIGKILL** | **Dopame 26.11 真机** | `pkill -9 -x postgres`（最终产物那次实例） | 8 秒后 `/api/server/ping` 仍是 200；`postgres.log` 走完 `redo starts` → `redo done` → `ready to accept connections`；随后十一项 **11/11 全绿**，库里数据无丢失 |
 | **随包 exiftool 可执行位** | **Dopame 26.11 真机** | 用 `0666` 的 exiftool 跑上传 | 复现出缩略图任务 `EACCES` 无限重试（页面像卡死）；补 exec 位后**同一条冒烟 11/11**。启动时的 `ensureExecutables()` 已覆盖 `node_modules/exiftool-vendored.pl/bin` 整棵目录，改不动时打一条可照抄的 chmod 提示 |
 
 真机实测数据（Dopame `BUILD_ID=26.11.20261121.2786a2a`，内核 `7.3.6 #1-NixOS SMP PREEMPT_RT`，QEMU TCG 软件模拟、无硬件虚拟化）：
